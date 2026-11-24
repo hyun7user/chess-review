@@ -351,15 +351,21 @@ $('graph').addEventListener('click', (e) => {
   goTo(Math.round(ratio * state.game.moves.length));
 });
 
+// 처리했으면 true. 패널에 포커스가 없을 때는 chess.com 페이지가 누른 키를 넘겨준다.
+function handleKey(key) {
+  if (!state.game || $('review').hidden) return false;
+  if (key === 'ArrowLeft') goTo(state.ply - 1);
+  else if (key === 'ArrowRight') goTo(state.ply + 1);
+  else if (key === 'ArrowUp' || key === 'Home') goTo(0);
+  else if (key === 'ArrowDown' || key === 'End') goTo(state.game.moves.length);
+  else return false;
+  return true;
+}
+
 document.addEventListener('keydown', (e) => {
-  if (!state.game || $('review').hidden) return;
   if (e.target instanceof HTMLTextAreaElement) return;
-  if (e.key === 'ArrowLeft') goTo(state.ply - 1);
-  else if (e.key === 'ArrowRight') goTo(state.ply + 1);
-  else if (e.key === 'Home') goTo(0);
-  else if (e.key === 'End') goTo(state.game.moves.length);
-  else return;
-  e.preventDefault();
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (handleKey(e.key)) e.preventDefault();
 });
 
 $('analyzeBtn').addEventListener('click', () => startReview({ pgn: $('pgn').value }));
@@ -381,6 +387,10 @@ if (embedded) {
     const msg = e.data;
     if (!msg || msg.source !== 'chess-review-host') return;
     hostOrigin = e.origin;
+    if (msg.type === 'key') {
+      handleKey(msg.key);
+      return;
+    }
     if (gotGame) return;
     if (msg.type === 'game') {
       gotGame = true;

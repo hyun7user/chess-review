@@ -151,6 +151,23 @@
     }
   });
 
+  // 패널이 떠 있는 동안 방향키는 패널의 복기 화면을 넘긴다.
+  // 포커스가 chess.com 페이지에 있어서 패널(프레임)은 키를 직접 못 받기 때문에 여기서 넘겨준다.
+  const NAV_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!frame || !currentGame || !NAV_KEYS.includes(e.key)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t instanceof Element && (t.closest('input, textarea, select') || t.isContentEditable)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      frame.contentWindow.postMessage({ source: 'chess-review-host', type: 'key', key: e.key }, '*');
+    },
+    true,
+  );
+
   // 도구 막대 아이콘: 패널을 열고 닫는다. 대국 중에는 열지 않는다.
   api.runtime.onMessage?.addListener((msg) => {
     if (!msg || msg.type !== 'toggle-panel') return;
