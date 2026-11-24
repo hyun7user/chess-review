@@ -71,11 +71,10 @@ function playSound(capture) {
   snd.unlock();
   setTimeout(() => {
     if (!snd.play(capture)) toHost({ type: 'sound', capture });
-  }, 40);
+  }, 90);
 }
 
-document.addEventListener('pointerdown', () => snd && snd.unlock(), true);
-document.addEventListener('keydown', () => snd && snd.unlock(), true);
+if (snd) snd.watch(document);
 
 function renderSoundBtn() {
   $('soundBtn').textContent = soundOn ? '소리 켬' : '소리 끔';

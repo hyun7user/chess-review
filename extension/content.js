@@ -145,6 +145,8 @@
     // 저장소를 못 쓰면 기본 너비
   }
   const sound = globalThis.chessReviewSound;
+  // 패널이 떠 있는 동안 이 페이지에서 누른 것도 소리 허용으로 쓴다(방향키로 넘길 때 소리를 여기서 낸다).
+  if (sound) sound.watch(window, () => !!frame);
 
   function removePanel() {
     root?.remove();
@@ -179,6 +181,7 @@
     root.classList.toggle('wide', wide);
     frame = document.createElement('iframe');
     frame.title = '체스 복기';
+    frame.allow = 'autoplay';
     frame.src = api.runtime.getURL('panel/index.html?embed=1');
     root.append(frame);
     document.documentElement.append(root);
@@ -243,7 +246,7 @@
       // 방향키를 이 페이지에서 눌렀을 때는 패널 쪽에서 소리를 낼 수 없어서 여기서 낸다.
       if (sound && !sound.play(msg.capture)) {
         sound.unlock();
-        setTimeout(() => sound.play(msg.capture), 40);
+        setTimeout(() => sound.play(msg.capture), 90);
       }
     }
   });

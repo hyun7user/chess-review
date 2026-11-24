@@ -98,13 +98,14 @@ button.ghost:hover { background: #34332f; }
 .cb-file { bottom: 0; right: 3px; }
 .cb-sq.light .cb-rank, .cb-sq.light .cb-file { color: var(--sq-dark); }
 .cb-sq.dark .cb-rank, .cb-sq.dark .cb-file { color: var(--sq-light); }
-.cb-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cb-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 7; }
 .cb-arrows line { stroke: rgba(70, 170, 95, 0.9); stroke-width: 0.17; stroke-linecap: round; }
 .cb-arrows polygon { fill: rgba(70, 170, 95, 0.95); }
 .cb-badge {
   position: absolute; min-width: 1.6em; height: 1.6em; padding: 0 0.3em; border-radius: 0.8em;
   display: flex; align-items: center; justify-content: center;
   font-size: 12px; font-weight: 800; color: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); pointer-events: none;
+  z-index: 8;
 }
 .cb-badge[hidden] { display: none; }
 .cb-badge.best { background: var(--c-best); }

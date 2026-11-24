@@ -128,6 +128,8 @@ export class Board {
       img.getBoundingClientRect();
       img.style.transition = 'transform 150ms ease-out';
       img.style.transform = '';
+      // 다 움직이면 칸을 다시 내려놓는다(올려 둔 채면 옆 칸의 표시를 가린다).
+      setTimeout(() => sq.classList.remove('lift'), 200);
     }
 
     this.svg.replaceChildren();

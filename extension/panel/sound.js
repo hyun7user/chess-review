@@ -50,11 +50,33 @@
     osc.stop(t + 0.1);
   }
 
+  // 사용자가 누르는 순간에 부른다. Safari 는 그 순간에 resume 과 함께 소리(무음이라도)를 실제로 시작해야
+  // 이후 재생을 허용한다.
+  function unlock() {
+    const c = get();
+    if (!c || c.state === 'running') return;
+    try {
+      const p = c.resume();
+      if (p && p.catch) p.catch(() => {});
+      const src = c.createBufferSource();
+      src.buffer = c.createBuffer(1, 1, c.sampleRate);
+      src.connect(c.destination);
+      src.start(0);
+    } catch {
+      // 허용되지 않으면 다음 누름에서 다시 시도한다
+    }
+  }
+
+  // 브라우저마다 "사용자가 눌렀다"로 쳐 주는 이벤트가 달라서 넓게 건다(Safari 는 pointerdown 을 안 쳐 준다).
+  const GESTURES = ['pointerdown', 'mousedown', 'mouseup', 'click', 'pointerup', 'touchend', 'keydown', 'keyup'];
+
   globalThis.chessReviewSound = {
-    // 사용자가 누른 직후에 불러야 브라우저가 소리를 허용한다.
-    unlock() {
-      const c = get();
-      if (c && c.state !== 'running') c.resume().catch(() => {});
+    unlock,
+    // target(문서나 창)에서 사용자가 누를 때마다 소리를 풀어 둔다. when() 이 false 면 건너뛴다.
+    watch(target, when) {
+      for (const type of GESTURES) {
+        target.addEventListener(type, () => (!when || when()) && unlock(), true);
+      }
     },
     ready() {
       return !!ctx && ctx.state === 'running';
