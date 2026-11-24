@@ -136,6 +136,16 @@
   let shownKey = null; // 지금 패널에 떠 있는 게임
   let dismissedKey = null; // 사용자가 닫은 게임(다시 자동으로 열지 않는다)
 
+  // 패널 너비는 두 단계(기본 / 넓게)이고, 고른 값을 기억해 둔다.
+  const WIDE_KEY = 'chess-review-wide';
+  let wide = false;
+  try {
+    wide = localStorage.getItem(WIDE_KEY) === '1';
+  } catch {
+    // 저장소를 못 쓰면 기본 너비
+  }
+  const sound = globalThis.chessReviewSound;
+
   function removePanel() {
     root?.remove();
     root = frame = null;
@@ -166,6 +176,7 @@
 
     root = document.createElement('div');
     root.id = 'chess-review-root';
+    root.classList.toggle('wide', wide);
     frame = document.createElement('iframe');
     frame.title = '체스 복기';
     frame.src = api.runtime.getURL('panel/index.html?embed=1');
@@ -197,12 +208,12 @@
       const target = frame;
       const game = currentGame;
       if (!game) {
-        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'manual' }, '*');
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'manual', wide }, '*');
         return;
       }
       if (game.pending) return; // 기록을 받아 오는 중. 패널이 곧 다시 물어본다.
       if (game.uci || game.recordTried) {
-        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game }, '*');
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
         return;
       }
       game.pending = true;
@@ -216,10 +227,24 @@
           game.result = rec.result || game.result;
         }
         if (frame !== target || currentGame !== game) return;
-        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game }, '*');
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
       });
     } else if (msg.type === 'close') {
       closePanel();
+    } else if (msg.type === 'resize') {
+      wide = !!msg.wide;
+      root.classList.toggle('wide', wide);
+      try {
+        localStorage.setItem(WIDE_KEY, wide ? '1' : '0');
+      } catch {
+        // 무시
+      }
+    } else if (msg.type === 'sound') {
+      // 방향키를 이 페이지에서 눌렀을 때는 패널 쪽에서 소리를 낼 수 없어서 여기서 낸다.
+      if (sound && !sound.play(msg.capture)) {
+        sound.unlock();
+        setTimeout(() => sound.play(msg.capture), 40);
+      }
     }
   });
 
@@ -235,6 +260,7 @@
       if (t instanceof Element && (t.closest('input, textarea, select') || t.isContentEditable)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (sound) sound.unlock();
       frame.contentWindow.postMessage({ source: 'chess-review-host', type: 'key', key: e.key }, '*');
     },
     true,

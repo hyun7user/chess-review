@@ -23,7 +23,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.chess.com/*"],
-      "js": ["content.js"],
+      "js": ["panel/sound.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
     }

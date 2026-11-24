@@ -11,6 +11,8 @@
   <header class="top">
     <h1>체스 복기</h1>
     <div class="top-actions">
+      <button id="soundBtn" class="ghost" aria-label="놓는 소리 켜기/끄기">소리 켬</button>
+      <button id="sizeBtn" class="ghost" hidden aria-label="패널 너비 바꾸기">넓게</button>
       <button id="newGameBtn" class="ghost" hidden>다른 기보</button>
       <button id="closeBtn" class="ghost" hidden aria-label="패널 닫기">닫기</button>
     </div>
@@ -59,6 +61,10 @@
 
         <div id="detail" class="card detail"></div>
 
+        <div id="lines" class="card lines"></div>
+
+        <div id="variation" class="card variation" hidden></div>
+
         <div class="card">
           <svg id="graph" class="graph" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="승률 그래프"></svg>
         </div>
@@ -80,6 +86,7 @@
 
   <footer class="foot">엔진: Stockfish 19 lite (GPLv3) · 끝난 게임 복기 전용</footer>
 </main>
+<script src="sound.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

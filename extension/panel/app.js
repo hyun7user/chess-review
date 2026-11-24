@@ -1,5 +1,6 @@
 import {
   buildGame, winPercent, evalLabel, judge, summarize, uciLineToSan, runAnalysis, CLASS_INFO,
+  tryMove, lineFromUci, legalTargets, isTerminal, toWhite,
 } from './analysis.js';
 import { Engine } from './engine.js';
 import { Board } from './board.js';
@@ -21,18 +22,139 @@ const SAMPLE_PGN = `[Event "Paris"]
 
 const $ = (id) => document.getElementById(id);
 const board = new Board($('board'), new URL('./pieces/', import.meta.url).href);
+const newEngine = () =>
+  new Engine(
+    new URL('./engine-worker.js', import.meta.url),
+    new URL('./vendor/stockfish-19-lite-single.wasm', import.meta.url),
+  );
 
+// 기보는 본 기보(game)와, 거기서 갈라진 변화수 하나로 이뤄진다.
+// vIdx 가 0 이면 본 기보의 ply 번째 포지션을, 1 이상이면 변화수의 vIdx 번째 수까지 둔 포지션을 보고 있다.
 const state = {
   game: null,
   evals: [],
   judged: [],
   ply: 0,
+  variation: null, // { base, moves: [...], fens: [...] }  fens[k] = moves[k] 를 둔 뒤
+  vIdx: 0,
   flipped: false,
   showBest: false,
   engine: null,
   runId: 0,
   done: false,
+  anim: null, // 다음에 판을 그릴 때 한 번 쓰는 이동 애니메이션
 };
+
+const inVar = () => state.vIdx > 0;
+const curFen = () => (inVar() ? state.variation.fens[state.vIdx - 1] : state.game.positions[state.ply]);
+const curMove = () =>
+  inVar() ? state.variation.moves[state.vIdx - 1] : state.ply > 0 ? state.game.moves[state.ply - 1] : null;
+
+// ---------- 소리 ----------
+
+const snd = globalThis.chessReviewSound;
+let soundOn = true;
+try {
+  soundOn = localStorage.getItem('chess-review-sound') !== 'off';
+} catch {
+  // 저장소를 못 쓰는 환경이면 켠 채로 둔다
+}
+let hostOrigin = null;
+const toHost = (msg) => {
+  if (embedded) window.parent.postMessage({ source: 'chess-review-panel', ...msg }, hostOrigin || HOST_ORIGINS[0]);
+};
+
+function playSound(capture) {
+  if (!soundOn || !snd) return;
+  if (snd.play(capture)) return;
+  // 이 패널에서 아직 소리가 허용되지 않았다. 풀어 보고, 안 되면 키를 누른 chess.com 쪽에 부탁한다.
+  snd.unlock();
+  setTimeout(() => {
+    if (!snd.play(capture)) toHost({ type: 'sound', capture });
+  }, 40);
+}
+
+document.addEventListener('pointerdown', () => snd && snd.unlock(), true);
+document.addEventListener('keydown', () => snd && snd.unlock(), true);
+
+function renderSoundBtn() {
+  $('soundBtn').textContent = soundOn ? '소리 켬' : '소리 끔';
+}
+$('soundBtn').addEventListener('click', () => {
+  soundOn = !soundOn;
+  try {
+    localStorage.setItem('chess-review-sound', soundOn ? 'on' : 'off');
+  } catch {
+    // 무시
+  }
+  renderSoundBtn();
+  if (soundOn) playSound(false);
+});
+renderSoundBtn();
+
+// ---------- 지금 보는 포지션의 엔진 추천(여러 줄) ----------
+
+const LIVE_LINES = 3;
+const live = { engine: null, pumping: false, running: false, fen: null, want: null, lines: [], error: '', gen: 0 };
+
+function liveSet(fen) {
+  if (live.want === fen) return;
+  live.want = fen;
+  livePump();
+}
+
+async function livePump() {
+  if (live.pumping) {
+    if (live.running) live.engine.stop();
+    return;
+  }
+  live.pumping = true;
+  const gen = live.gen;
+  try {
+    if (!live.engine) {
+      const engine = newEngine();
+      await engine.init();
+      if (gen !== live.gen) {
+        // 준비되는 사이에 기보가 바뀌었다. 이 엔진은 버린다.
+        engine.terminate();
+        return;
+      }
+      engine.setOption('MultiPV', LIVE_LINES);
+      live.engine = engine;
+    }
+    while (gen === live.gen && live.want !== live.fen) {
+      const fen = live.want;
+      live.fen = fen;
+      live.lines = [];
+      scheduleRender();
+      if (!fen || isTerminal(fen)) continue;
+      live.running = true;
+      await live.engine.stream(fen, { depth: 22, movetime: 8000 }, (info) => {
+        if (gen !== live.gen || live.want !== fen) return;
+        live.lines[info.multipv - 1] = toWhite(info, fen);
+        scheduleRender();
+      });
+      live.running = false;
+    }
+  } catch (err) {
+    if (gen === live.gen) {
+      live.error = err.message || String(err);
+      scheduleRender();
+    }
+  } finally {
+    if (gen === live.gen) {
+      live.running = false;
+      live.pumping = false;
+      // 엔진을 준비하는 동안 요청이 들어와 있었으면 이어서 처리한다.
+      if (live.engine && live.want !== live.fen) livePump();
+    }
+  }
+}
+
+function liveStop() {
+  if (live.engine) live.engine.terminate();
+  Object.assign(live, { engine: null, pumping: false, running: false, fen: null, want: null, lines: [], error: '', gen: live.gen + 1 });
+}
 
 // ---------- 시작 ----------
 
@@ -47,16 +169,21 @@ async function startReview(input) {
 
   const myRun = ++state.runId;
   if (state.engine) state.engine.terminate();
+  liveStop();
   Object.assign(state, {
     game,
     evals: new Array(game.positions.length).fill(null),
     judged: new Array(game.moves.length).fill(null),
     ply: game.moves.length,
+    variation: null,
+    vIdx: 0,
     flipped: !!input.flipped,
     showBest: false,
     done: false,
     engine: null,
+    anim: null,
   });
+  boardKey = '';
 
   $('loader').hidden = true;
   $('review').hidden = false;
@@ -69,10 +196,7 @@ async function startReview(input) {
   render();
 
   try {
-    const engine = new Engine(
-      new URL('./engine-worker.js', import.meta.url),
-      new URL('./vendor/stockfish-19-lite-single.wasm', import.meta.url),
-    );
+    const engine = newEngine();
     state.engine = engine;
     await engine.init();
     if (myRun !== state.runId) return;
@@ -102,6 +226,8 @@ function showLoader(error) {
   state.runId++;
   if (state.engine) state.engine.terminate();
   state.engine = null;
+  state.game = null;
+  liveStop();
   $('review').hidden = true;
   $('loader').hidden = false;
   $('newGameBtn').hidden = true;
@@ -129,11 +255,21 @@ function scheduleRender() {
 
 function render() {
   if (!state.game) return;
+  liveSet(curFen());
   renderBoard();
   renderDetail();
+  renderLines();
+  renderVariation();
   renderGraph();
   renderSummary();
   renderMoveList();
+}
+
+// 지금 포지션의 평가: 본 기보는 일괄 분석 값을, 변화수는 실시간 엔진의 첫 줄을 쓴다.
+function curEval() {
+  if (!inVar() && state.evals[state.ply]) return state.evals[state.ply];
+  if (live.fen === curFen() && live.lines[0]) return live.lines[0];
+  return null;
 }
 
 function currentBest() {
@@ -144,25 +280,33 @@ function currentBest() {
   return { from: ev.bestmove.slice(0, 2), to: ev.bestmove.slice(2, 4) };
 }
 
+let boardKey = '';
 function renderBoard() {
-  const { game, ply, judged, evals, flipped } = state;
-  const move = ply > 0 ? game.moves[ply - 1] : null;
-  const j = ply > 0 ? judged[ply - 1] : null;
-  const best = currentBest();
+  const { game, ply, judged, flipped } = state;
+  const move = curMove();
+  const j = !inVar() && ply > 0 ? judged[ply - 1] : null;
+  const best = !inVar() ? currentBest() : null;
+  const showingBest = state.showBest && best;
+  const mark = j ? CLASS_INFO[j.cls].mark : '';
 
-  if (state.showBest && best) {
-    board.render({ fen: game.positions[ply - 1], flipped, arrow: best });
-  } else {
-    const mark = j ? CLASS_INFO[j.cls].mark : '';
-    board.render({
-      fen: game.positions[ply],
-      flipped,
-      lastMove: move,
-      badge: move && mark ? { square: move.to, text: mark, cls: j.cls } : null,
-    });
+  const opts = showingBest
+    ? { fen: game.positions[ply - 1], flipped, arrow: best, locked: true }
+    : {
+        fen: curFen(),
+        flipped,
+        lastMove: move,
+        badge: move && mark ? { square: move.to, text: mark, cls: j.cls } : null,
+      };
+
+  // 엔진 갱신 때마다 판을 새로 그리면 고른 기물과 애니메이션이 날아간다. 바뀐 게 있을 때만 그린다.
+  const key = JSON.stringify([opts.fen, flipped, !!showingBest, opts.badge && opts.badge.text, move && move.lan]);
+  if (key !== boardKey || state.anim) {
+    boardKey = key;
+    board.render({ ...opts, animate: showingBest ? null : state.anim });
+    state.anim = null;
   }
 
-  const ev = evals[ply];
+  const ev = curEval();
   const w = ev ? winPercent(ev) : 50;
   $('evalFill').style.height = w + '%';
   $('evalBar').style.transform = flipped ? 'rotate(180deg)' : '';
@@ -171,8 +315,11 @@ function renderBoard() {
   text.classList.toggle('black-side', w < 50);
   text.style.transform = flipped ? 'rotate(180deg)' : '';
 
-  $('firstBtn').disabled = $('prevBtn').disabled = ply === 0;
-  $('lastBtn').disabled = $('nextBtn').disabled = ply === game.moves.length;
+  const atStart = !inVar() && ply === 0;
+  const atEnd = inVar() ? state.vIdx === state.variation.moves.length : ply === game.moves.length;
+  $('firstBtn').disabled = $('prevBtn').disabled = atStart;
+  $('nextBtn').disabled = atEnd;
+  $('lastBtn').disabled = !inVar() && ply === game.moves.length;
 }
 
 function el(tag, cls, text) {
@@ -182,13 +329,23 @@ function el(tag, cls, text) {
   return node;
 }
 
+const moveLabel = (m) => `${m.number}${m.color === 'w' ? '.' : '…'} ${m.san}`;
+
 function renderDetail() {
   const { game, ply, judged, evals } = state;
   const box = $('detail');
   box.replaceChildren();
 
+  if (inVar()) {
+    const head = el('div', 'head');
+    head.append(el('span', 'mv', moveLabel(curMove())), el('span', 'tag var', '변화수'));
+    head.append(el('span', 'ev', evalLabel(curEval())));
+    box.append(head, el('p', 'dim', '본 기보에서 갈라진 수순입니다. 판에서 계속 두거나, 아래 엔진 추천을 눌러 이어 갈 수 있습니다.'));
+    return;
+  }
+
   if (ply === 0) {
-    box.append(el('div', 'mv', '시작 포지션'), el('p', 'dim', '▶ 또는 → 키로 수를 넘겨 보세요.'));
+    box.append(el('div', 'mv', '시작 포지션'), el('p', 'dim', '▶ 또는 → 키로 수를 넘기거나, 판에서 기물을 직접 옮겨 보세요.'));
     return;
   }
 
@@ -196,7 +353,7 @@ function renderDetail() {
   const move = game.moves[i];
   const j = judged[i];
   const head = el('div', 'head');
-  head.append(el('span', 'mv', `${move.number}${move.color === 'w' ? '.' : '…'} ${move.san}`));
+  head.append(el('span', 'mv', moveLabel(move)));
   if (j) head.append(el('span', 'tag ' + j.cls, CLASS_INFO[j.cls].label));
   head.append(el('span', 'ev', evalLabel(evals[ply])));
   box.append(head);
@@ -227,6 +384,85 @@ function renderDetail() {
       if (line.length > 1) box.append(el('p', 'dim', '이어지는 수순: ' + line.join(' ')));
     }
   }
+}
+
+// 엔진 추천: 지금 포지션에서 가장 좋은 수순 몇 줄. 누르면 그 수순이 기보로 이어진다.
+let linesKey = '';
+function renderLines() {
+  const box = $('lines');
+  const fen = curFen();
+  const ready = live.fen === fen;
+  const lines = ready ? live.lines.filter(Boolean) : [];
+  const depth = lines.length ? Math.max(...lines.map((l) => l.depth)) : 0;
+  const key = JSON.stringify([fen, live.error, lines.map((l) => [l.depth, l.cp, l.mate, l.pv.slice(0, 8).join(' ')])]);
+  if (key === linesKey) return;
+  linesKey = key;
+
+  box.replaceChildren();
+  const head = el('div', 'lines-head');
+  head.append(el('span', '', '엔진 추천 · 누르면 이어 둠'), el('span', '', depth ? '깊이 ' + depth : ''));
+  box.append(head);
+
+  if (live.error) {
+    box.append(el('div', 'empty', '엔진 오류: ' + live.error));
+    return;
+  }
+  if (isTerminal(fen)) {
+    box.append(el('div', 'empty', '더 둘 수가 없는 포지션입니다.'));
+    return;
+  }
+  if (!lines.length) {
+    box.append(el('div', 'empty', '계산 중…'));
+    return;
+  }
+  for (const line of lines) {
+    const sans = lineFromUci(fen, line.pv, 8).map((x) => x.move.san);
+    if (!sans.length) continue;
+    const btn = el('button', 'line');
+    btn.type = 'button';
+    btn.append(el('span', 'ev ' + (winPercent(line) >= 50 ? 'w' : 'b'), evalLabel(line)));
+    const pv = el('span', 'pv');
+    pv.append(el('b', '', sans[0]), ' ' + sans.slice(1).join(' '));
+    btn.append(pv);
+    btn.addEventListener('click', () => playLine(line.pv));
+    box.append(btn);
+  }
+}
+
+function renderVariation() {
+  const box = $('variation');
+  const v = state.variation;
+  box.hidden = !v;
+  box.replaceChildren();
+  if (!v) return;
+
+  const head = el('div', 'var-head');
+  const base = v.base > 0 ? moveLabel(state.game.moves[v.base - 1]) + ' 다음부터' : '시작 포지션부터';
+  head.append(el('span', '', '변화수 · ' + base));
+  const back = el('button', 'ghost', '본 기보로');
+  back.addEventListener('click', () => {
+    const ply = v.base;
+    state.variation = null;
+    state.vIdx = 0;
+    goTo(ply);
+  });
+  head.append(back);
+  box.append(head);
+
+  const list = el('div', 'var-moves');
+  v.moves.forEach((m, k) => {
+    if (m.color === 'w' || k === 0) list.append(el('span', 'n', m.number + (m.color === 'w' ? '.' : '…')));
+    const btn = el('button', k === state.vIdx - 1 ? 'current' : '', m.san);
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      state.ply = v.base;
+      state.vIdx = k + 1;
+      state.showBest = false;
+      render();
+    });
+    list.append(btn);
+  });
+  box.append(list);
 }
 
 const GW = 300;
@@ -305,7 +541,8 @@ let lastScrolledPly = -1;
 function renderMoveList() {
   plyButtons.forEach((btn, i) => {
     const j = state.judged[i];
-    btn.className = 'ply' + (j ? ' ' + j.cls : '') + (i === state.ply - 1 ? ' current' : '');
+    const here = i === state.ply - 1;
+    btn.className = 'ply' + (j ? ' ' + j.cls : '') + (here ? (inVar() ? ' branch' : ' current') : '');
     btn.lastChild.textContent = j ? CLASS_INFO[j.cls].mark : '';
   });
   if (lastScrolledPly !== state.ply) {
@@ -323,12 +560,109 @@ function renderMoveList() {
 
 // ---------- 이동 ----------
 
+// 한 수를 두거나(되돌리거나) 할 때 판에서 움직일 기물들. 캐슬링이면 룩도 같이 움직인다.
+function animFor(move, reverse) {
+  const pairs = [{ from: move.from, to: move.to }];
+  const san = move.san.replace(/[+#]/g, '');
+  if (san === 'O-O' || san === 'O-O-O') {
+    const rank = move.color === 'w' ? '1' : '8';
+    pairs.push(san === 'O-O' ? { from: 'h' + rank, to: 'f' + rank } : { from: 'a' + rank, to: 'd' + rank });
+  }
+  return reverse ? pairs.map((p) => ({ from: p.to, to: p.from })) : pairs;
+}
+
+// 수를 하나 넘긴 뒤: 미끄러지는 애니메이션이 끝날 즈음 "탁" 소리를 낸다.
+function afterStep(move, { reverse = false, animate = true } = {}) {
+  state.showBest = false;
+  state.anim = animate ? animFor(move, reverse) : null;
+  render();
+  setTimeout(() => playSound(move.capture && !reverse), animate ? 110 : 0);
+}
+
+// 본 기보의 ply 번째 포지션으로 간다(변화수에서 빠져나온다).
 function goTo(ply) {
   if (!state.game) return;
-  state.ply = Math.max(0, Math.min(state.game.moves.length, ply));
+  const target = Math.max(0, Math.min(state.game.moves.length, ply));
+  const from = state.ply;
+  const wasVar = inVar();
+  state.vIdx = 0;
+  state.ply = target;
+  if (!wasVar && target === from + 1) return afterStep(state.game.moves[target - 1]);
+  if (!wasVar && target === from - 1) return afterStep(state.game.moves[from - 1], { reverse: true });
   state.showBest = false;
+  state.anim = null;
   render();
 }
+
+function step(dir) {
+  if (!state.game) return;
+  if (!inVar()) return goTo(state.ply + dir);
+  const v = state.variation;
+  if (dir > 0) {
+    if (state.vIdx >= v.moves.length) return;
+    state.vIdx++;
+    afterStep(v.moves[state.vIdx - 1]);
+  } else {
+    const undone = v.moves[state.vIdx - 1];
+    state.vIdx--;
+    afterStep(undone, { reverse: true });
+  }
+}
+
+// 판에서 직접 둔 수. 본 기보의 다음 수와 같으면 그냥 넘어가고, 다르면 변화수가 된다.
+function userMove(from, to, dragged) {
+  if (!state.game) return;
+  const made = tryMove(curFen(), from, to);
+  if (!made) return;
+  const opts = { animate: !dragged };
+
+  if (!inVar()) {
+    const next = state.game.moves[state.ply];
+    if (next && next.lan === made.move.lan) {
+      state.ply++;
+      return afterStep(next, opts);
+    }
+    state.variation = { base: state.ply, moves: [made.move], fens: [made.fen] };
+    state.vIdx = 1;
+    return afterStep(made.move, opts);
+  }
+
+  const v = state.variation;
+  const next = v.moves[state.vIdx];
+  if (!(next && next.lan === made.move.lan)) {
+    v.moves.length = state.vIdx;
+    v.fens.length = state.vIdx;
+    v.moves.push(made.move);
+    v.fens.push(made.fen);
+  }
+  state.vIdx++;
+  afterStep(made.move, opts);
+}
+
+// 엔진 추천 수순을 지금 포지션에서 이어 붙이고, 그 첫 수로 간다.
+function playLine(uciMoves) {
+  if (!state.game) return;
+  const line = lineFromUci(curFen(), uciMoves, 12);
+  if (!line.length) return;
+  if (!inVar()) {
+    state.variation = { base: state.ply, moves: [], fens: [] };
+    state.vIdx = 0;
+  }
+  const v = state.variation;
+  v.moves.length = state.vIdx;
+  v.fens.length = state.vIdx;
+  for (const x of line) {
+    v.moves.push(x.move);
+    v.fens.push(x.fen);
+  }
+  state.vIdx++;
+  afterStep(v.moves[state.vIdx - 1]);
+}
+
+board.setHandlers({
+  targetsOf: (square) => (state.game && !state.showBest ? legalTargets(curFen(), square) : []),
+  onMove: userMove,
+});
 
 function jumpBad(dir) {
   const bad = (i) => state.judged[i] && ['inaccuracy', 'mistake', 'blunder'].includes(state.judged[i].cls);
@@ -338,8 +672,8 @@ function jumpBad(dir) {
 }
 
 $('firstBtn').addEventListener('click', () => goTo(0));
-$('prevBtn').addEventListener('click', () => goTo(state.ply - 1));
-$('nextBtn').addEventListener('click', () => goTo(state.ply + 1));
+$('prevBtn').addEventListener('click', () => step(-1));
+$('nextBtn').addEventListener('click', () => step(1));
 $('lastBtn').addEventListener('click', () => goTo(state.game.moves.length));
 $('prevBadBtn').addEventListener('click', () => jumpBad(-1));
 $('nextBadBtn').addEventListener('click', () => jumpBad(1));
@@ -357,8 +691,8 @@ $('graph').addEventListener('click', (e) => {
 // 처리했으면 true. 패널에 포커스가 없을 때는 chess.com 페이지가 누른 키를 넘겨준다.
 function handleKey(key) {
   if (!state.game || $('review').hidden) return false;
-  if (key === 'ArrowLeft') goTo(state.ply - 1);
-  else if (key === 'ArrowRight') goTo(state.ply + 1);
+  if (key === 'ArrowLeft') step(-1);
+  else if (key === 'ArrowRight') step(1);
   else if (key === 'ArrowUp' || key === 'Home') goTo(0);
   else if (key === 'ArrowDown' || key === 'End') goTo(state.game.moves.length);
   else return false;
@@ -383,8 +717,12 @@ if (embedded) {
   // chess.com 페이지 옆에 붙은 패널: 부모(content script)가 기보를 보내 준다.
   document.body.classList.add('embed');
   $('closeBtn').hidden = false;
-  let hostOrigin = null;
+  $('sizeBtn').hidden = false;
   let gotGame = false;
+  let wide = false;
+  const renderSize = () => {
+    $('sizeBtn').textContent = wide ? '좁게' : '넓게';
+  };
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !HOST_ORIGINS.includes(e.origin)) return;
     const msg = e.data;
@@ -395,18 +733,24 @@ if (embedded) {
       return;
     }
     if (gotGame) return;
-    if (msg.type === 'game') {
+    if (msg.type === 'game' || msg.type === 'manual') {
       gotGame = true;
-      startReview(msg.game);
-    } else if (msg.type === 'manual') {
-      gotGame = true;
-      showLoader();
+      wide = !!msg.wide;
+      renderSize();
+      if (msg.type === 'game') startReview(msg.game);
+      else showLoader();
     }
+  });
+  $('sizeBtn').addEventListener('click', () => {
+    wide = !wide;
+    renderSize();
+    toHost({ type: 'resize', wide });
   });
   $('closeBtn').addEventListener('click', () => {
     state.runId++;
     if (state.engine) state.engine.terminate();
-    window.parent.postMessage({ source: 'chess-review-panel', type: 'close' }, hostOrigin || HOST_ORIGINS[0]);
+    liveStop();
+    toHost({ type: 'close' });
   });
   // 부모가 아직 듣고 있지 않을 수 있으니 기보를 받을 때까지 "준비됨"을 몇 번 되풀이한다.
   const announce = () => {

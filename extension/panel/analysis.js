@@ -27,6 +27,67 @@ function playSans(list) {
   return chess;
 }
 
+// 화면에서 쓰는 수 한 개의 모양
+function shape(v) {
+  return {
+    san: v.san,
+    lan: v.lan,
+    from: v.from,
+    to: v.to,
+    color: v.color,
+    number: Number(v.before.split(' ')[5]) || 1,
+    capture: !!v.captured,
+  };
+}
+
+// ---------- 판에서 직접 두기 ----------
+
+// 둘 수 없는 수면 null. 승격은 퀸으로 한다.
+export function tryMove(fen, from, to) {
+  try {
+    const v = new Chess(fen).move({ from, to, promotion: 'q' });
+    return { move: shape(v), fen: v.after };
+  } catch {
+    return null;
+  }
+}
+
+// 엔진 수순(e2e4 꼴)을 [{ move, fen }] 로 바꾼다. 안 맞는 수가 나오면 거기서 끊는다.
+export function lineFromUci(fen, uciMoves, max = 10) {
+  const out = [];
+  let chess;
+  try {
+    chess = new Chess(fen);
+  } catch {
+    return out;
+  }
+  for (const uci of uciMoves.slice(0, max)) {
+    try {
+      const v = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+      out.push({ move: shape(v), fen: v.after });
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
+export function legalTargets(fen, square) {
+  try {
+    return new Chess(fen).moves({ square, verbose: true }).map((m) => m.to);
+  } catch {
+    return [];
+  }
+}
+
+export function isTerminal(fen) {
+  try {
+    return new Chess(fen).moves().length === 0;
+  } catch {
+    return true;
+  }
+}
+
 // input: { pgn } 또는 { uci: [...] } 또는 { sans: [...] }. 나머지 필드(white, black, result)는 그대로 얹는다.
 // uci(사이트 기록)와 sans(화면에서 읽은 글자)가 같이 오면 uci를 먼저 쓰고, 안 맞으면 sans로 넘어간다.
 export function buildGame(input) {
@@ -70,14 +131,7 @@ export function buildGame(input) {
   if (verbose.length === 0) throw new Error('수를 하나도 읽지 못했습니다.');
 
   const positions = [verbose[0].before, ...verbose.map((v) => v.after)];
-  const moves = verbose.map((v) => ({
-    san: v.san,
-    lan: v.lan,
-    from: v.from,
-    to: v.to,
-    color: v.color,
-    number: Number(v.before.split(' ')[5]) || 1,
-  }));
+  const moves = verbose.map(shape);
 
   // 마지막 포지션에 둘 수가 없으면 엔진에 넣지 않고 직접 판정한다.
   let terminal = null;
@@ -116,7 +170,7 @@ export function evalLabel(ev) {
   return (v > 0 ? '+' : '') + v.toFixed(1);
 }
 
-function toWhite(raw, fen) {
+export function toWhite(raw, fen) {
   const sign = fen.split(' ')[1] === 'w' ? 1 : -1;
   return {
     depth: raw.depth,

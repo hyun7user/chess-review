@@ -3,10 +3,11 @@
 
 function parseInfo(line) {
   const t = line.split(/\s+/);
-  const out = { depth: 0, cp: null, mate: null, pv: [], bound: false };
+  const out = { depth: 0, multipv: 1, cp: null, mate: null, pv: [], bound: false };
   for (let i = 1; i < t.length; i++) {
     const k = t[i];
     if (k === 'depth') out.depth = Number(t[++i]);
+    else if (k === 'multipv') out.multipv = Number(t[++i]);
     else if (k === 'score') {
       const kind = t[++i];
       const val = Number(t[++i]);
@@ -115,6 +116,33 @@ export class Engine {
       this._send('position fen ' + fen);
       this._send('go depth ' + depth + (movetime ? ' movetime ' + movetime : ''));
     });
+  }
+
+  setOption(name, value) {
+    this._send(`setoption name ${name} value ${value}`);
+  }
+
+  // 한 포지션을 계속 파면서 줄(multipv)마다 갱신을 알려 준다. stop() 을 부르거나 한도에 닿으면 끝난다.
+  stream(fen, { depth, movetime }, onInfo) {
+    return new Promise((resolve, reject) => {
+      this._fail = reject;
+      this._on = (line) => {
+        if (line.startsWith('info ') && line.includes(' pv ')) {
+          const info = parseInfo(line);
+          if (info && !info.bound) onInfo(info);
+        } else if (line.startsWith('bestmove')) {
+          this._on = null;
+          this._fail = null;
+          resolve();
+        }
+      };
+      this._send('position fen ' + fen);
+      this._send('go depth ' + depth + (movetime ? ' movetime ' + movetime : ''));
+    });
+  }
+
+  stop() {
+    this._send('stop');
   }
 
   terminate() {
