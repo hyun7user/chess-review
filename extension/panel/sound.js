@@ -32,24 +32,34 @@
       let v = 0;
       for (const [freq, amp, fast, slow] of modes) {
         // 빠르게 꺼지는 타격 성분 + 조금 남는 여운
-        v += amp * Math.sin(2 * Math.PI * freq * t) * (0.91 * Math.exp(-t / fast) + 0.09 * Math.exp(-t / slow));
+        v += amp * Math.sin(2 * Math.PI * freq * t) * (0.7 * Math.exp(-t / fast) + 0.3 * Math.exp(-t / slow));
       }
       v += noise * rand() * Math.exp(-t / 0.0012);
       out[i] += level * attack * v;
     }
   }
 
+  // 소리 앞에 붙이는 아주 작은 잡음 구간. Safari 는 조용하던 출력을 다시 켤 때 처음 수십 ms 를 잘라먹는데,
+  // 타격음은 그 안에 대부분이 들어 있어서 통째로 사라진다. 들리지 않는 잡음으로 출력을 먼저 깨워 둔다.
+  const LEAD = 0.07;
+
+  // [주파수, 세기, 타격이 꺼지는 시간, 여운이 꺼지는 시간]
   function renderHit(sr, capture) {
-    const out = new Float32Array(Math.floor(sr * (capture ? 0.2 : 0.13)));
+    const out = new Float32Array(Math.floor(sr * (LEAD + (capture ? 0.3 : 0.24))));
     if (capture) {
-      hit(out, sr, 0, [[850, 0.6, 0.0022, 0.012], [1125, 0.6, 0.0022, 0.012], [1450, 1, 0.002, 0.009], [1900, 0.9, 0.0018, 0.007], [2275, 0.3, 0.0015, 0.005]], 1, 0.5);
-      hit(out, sr, 0.035, [[600, 0.9, 0.003, 0.014], [850, 1, 0.003, 0.012], [1100, 0.9, 0.0025, 0.01], [1425, 0.6, 0.002, 0.008]], 0.22, 0.15);
+      hit(out, sr, LEAD, [[850, 0.6, 0.004, 0.03], [1125, 0.6, 0.004, 0.028], [1450, 1, 0.0035, 0.022], [1900, 0.9, 0.003, 0.016], [2275, 0.3, 0.0025, 0.012]], 1, 0.5);
+      hit(out, sr, LEAD + 0.04, [[600, 0.9, 0.005, 0.035], [850, 1, 0.005, 0.03], [1100, 0.9, 0.004, 0.024], [1425, 0.6, 0.0035, 0.018]], 0.3, 0.15);
     } else {
-      hit(out, sr, 0, [[475, 1, 0.0026, 0.016], [675, 0.8, 0.0024, 0.016], [850, 0.5, 0.0022, 0.012], [1200, 0.25, 0.002, 0.008], [1525, 0.28, 0.0018, 0.006]], 1, 0.3);
+      hit(out, sr, LEAD, [[475, 1, 0.005, 0.04], [675, 0.8, 0.0045, 0.038], [850, 0.5, 0.004, 0.03], [1200, 0.25, 0.0035, 0.02], [1525, 0.28, 0.003, 0.014]], 1, 0.3);
     }
     let peak = 0;
     for (const v of out) peak = Math.max(peak, Math.abs(v));
-    for (let i = 0; i < out.length; i++) out[i] *= 0.85 / peak;
+    for (let i = 0; i < out.length; i++) out[i] *= 0.95 / peak;
+    let seed = 777;
+    for (let i = 0; i < Math.floor(LEAD * sr); i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      out[i] += (seed / 0x3fffffff - 1) * 0.0015;
+    }
     return out;
   }
 
@@ -64,11 +74,8 @@
     }
     const src = c.createBufferSource();
     src.buffer = buffers[key];
-    const gain = c.createGain();
-    gain.gain.value = 0.7;
-    src.connect(gain);
-    gain.connect(c.destination);
-    src.start();
+    src.connect(c.destination);
+    src.start(0);
   }
 
   // 사용자가 누르는 순간에 부른다. Safari 는 그 순간에 resume 과 함께 소리(무음이라도)를 실제로 시작해야
@@ -105,7 +112,11 @@
     },
     play(capture) {
       if (!ctx || ctx.state !== 'running') return false;
-      thock(ctx, !!capture);
+      try {
+        thock(ctx, !!capture);
+      } catch {
+        return false;
+      }
       return true;
     },
   };
