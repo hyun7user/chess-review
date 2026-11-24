@@ -376,21 +376,34 @@ if (embedded) {
   document.body.classList.add('embed');
   $('closeBtn').hidden = false;
   let hostOrigin = null;
+  let gotGame = false;
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !HOST_ORIGINS.includes(e.origin)) return;
     const msg = e.data;
     if (!msg || msg.source !== 'chess-review-host') return;
     hostOrigin = e.origin;
-    if (msg.type === 'game') startReview(msg.game);
+    if (msg.type === 'game' && !gotGame) {
+      gotGame = true;
+      startReview(msg.game);
+    }
   });
   $('closeBtn').addEventListener('click', () => {
     state.runId++;
     if (state.engine) state.engine.terminate();
     window.parent.postMessage({ source: 'chess-review-panel', type: 'close' }, hostOrigin || HOST_ORIGINS[0]);
   });
-  for (const origin of HOST_ORIGINS) {
-    window.parent.postMessage({ source: 'chess-review-panel', type: 'ready' }, origin);
-  }
+  // 부모가 아직 듣고 있지 않을 수 있으니 기보를 받을 때까지 "준비됨"을 몇 번 되풀이한다.
+  const announce = () => {
+    for (const origin of HOST_ORIGINS) {
+      window.parent.postMessage({ source: 'chess-review-panel', type: 'ready' }, origin);
+    }
+  };
+  announce();
+  let tries = 0;
+  const again = setInterval(() => {
+    if (gotGame || ++tries > 16) clearInterval(again);
+    else announce();
+  }, 500);
 } else if (params.get('from') === 'storage' && api?.storage) {
   // 패널을 페이지에 못 붙였을 때: 새 탭으로 열리고 저장해 둔 기보를 읽는다.
   api.storage.local.get('pendingGame').then((data) => {

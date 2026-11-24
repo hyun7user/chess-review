@@ -75,8 +75,6 @@
   let stickyKey = null; // 한 번 끝난 걸 확인한 게임
   let frameBlocked = false; // 페이지 정책 때문에 패널을 못 붙이는 환경
 
-  const extOrigin = new URL(api.runtime.getURL('')).origin;
-
   function removePanel() {
     clearTimeout(readyTimer);
     root?.remove();
@@ -122,22 +120,25 @@
     root.append(frame);
     document.documentElement.append(root);
 
-    // 패널이 "준비됨"을 알려 오지 않으면 페이지가 확장 프레임을 막은 것이다. 새 탭 방식으로 바꾼다.
+    // 패널이 "준비됨"을 끝내 알려 오지 않으면 페이지가 확장 프레임을 막은 것이다. 새 탭 방식으로 바꾼다.
     readyTimer = setTimeout(() => {
       frameBlocked = true;
       removePanel();
       shownKey = key;
       showFab('복기 열기', () => openInTab(game));
-    }, 4000);
+    }, 10000);
   }
 
   window.addEventListener('message', (e) => {
-    if (!frame || e.source !== frame.contentWindow || e.origin !== extOrigin) return;
+    // 보낸 쪽은 "우리가 만든 그 프레임의 창인지"로 가린다.
+    // Safari는 확장 주소(safari-web-extension://)의 origin 문자열을 다르게 내놓아서 문자열 비교로는 맞지 않는다.
+    if (!frame || e.source !== frame.contentWindow) return;
     const msg = e.data;
     if (!msg || msg.source !== 'chess-review-panel') return;
     if (msg.type === 'ready') {
       clearTimeout(readyTimer);
-      frame.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game: currentGame }, extOrigin);
+      // 받는 창을 직접 지정해서 보내고, 내용도 끝난 게임의 수 목록뿐이라 대상 origin은 열어 둔다.
+      frame.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game: currentGame }, '*');
     } else if (msg.type === 'close') {
       const key = shownKey;
       const game = currentGame;
