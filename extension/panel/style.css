@@ -154,9 +154,12 @@ button.ghost:hover { background: #34332f; }
 .detail button.on { background: var(--c-best); border-color: var(--c-best); color: #0f1f12; font-weight: 700; }
 
 /* 엔진 추천 수순 */
-.lines { display: grid; gap: 4px; padding: 8px; }
-.lines .lines-head { display: flex; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 12px; padding: 0 4px 2px; white-space: nowrap; }
-.lines .line .pv { min-width: 0; }
+.lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; }
+.lines .lines-head { display: flex; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 12px; padding: 0 4px 2px; white-space: nowrap; min-width: 0; }
+.lines .lines-head span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lines .lines-head span:last-child { flex: none; }
+.lines .line { min-width: 0; overflow: hidden; }
+.lines .line .pv { min-width: 0; flex: 1; }
 .lines .line {
   display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left;
   background: #232220; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
@@ -168,7 +171,8 @@ button.ghost:hover { background: #34332f; }
 }
 .lines .line .ev.w { background: #efede6; color: #1c1b19; }
 .lines .line .ev.b { background: #121110; color: #e6e4dd; border: 1px solid #4a4944; }
-.lines .line .pv { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 수순이 길면 잘라내지 않고 다음 줄로 넘긴다 */
+.lines .line .pv { overflow-wrap: anywhere; line-height: 1.4; }
 .lines .line .pv b { font-weight: 700; }
 .lines .empty { color: var(--dim); padding: 2px 4px; }
 

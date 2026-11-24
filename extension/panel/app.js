@@ -659,7 +659,7 @@ function afterStep(move, { reverse = false, animate = true } = {}) {
   state.showBest = false;
   state.anim = animate ? animFor(move, reverse) : null;
   render();
-  setTimeout(() => playSound(move.capture && !reverse), animate ? 50 : 0);
+  setTimeout(() => playSound(move.capture && !reverse), animate ? 110 : 0);
 }
 
 // 본 기보의 ply 번째 포지션으로 간다(변화수에서 빠져나온다).
