@@ -414,6 +414,12 @@ function el(tag, cls, text) {
 
 const moveLabel = (m) => `${m.number}${m.color === 'w' ? '.' : '…'} ${m.san}`;
 
+// 평가치를 눈에 띄는 칩으로. 백이 좋으면 흰 바탕, 흑이 좋으면 검은 바탕.
+function evalChip(ev) {
+  if (!ev) return el('span', 'ev', '…');
+  return el('span', 'ev chip ' + (winPercent(ev) >= 50 ? 'w' : 'b'), evalLabel(ev));
+}
+
 function renderDetail() {
   const { game, ply, judged, evals } = state;
   const box = $('detail');
@@ -422,7 +428,7 @@ function renderDetail() {
   if (inVar()) {
     const head = el('div', 'head');
     head.append(el('span', 'mv', moveLabel(curMove())), el('span', 'tag var', '변화수'));
-    head.append(el('span', 'ev', evalLabel(curEval())));
+    head.append(evalChip(curEval()));
     box.append(head, el('p', 'dim', '본 기보에서 갈라진 수순입니다. 판에서 계속 두거나, 아래 엔진 추천을 눌러 이어 갈 수 있습니다.'));
     return;
   }
@@ -438,7 +444,7 @@ function renderDetail() {
   const head = el('div', 'head');
   head.append(el('span', 'mv', moveLabel(move)));
   if (j) head.append(el('span', 'tag ' + j.cls, CLASS_INFO[j.cls].label));
-  head.append(el('span', 'ev', evalLabel(evals[ply])));
+  head.append(evalChip(evals[ply]));
   box.append(head);
 
   if (!j) {
@@ -446,21 +452,21 @@ function renderDetail() {
     return;
   }
 
-  const who = move.color === 'w' ? '백' : '흑';
-  box.append(el('p', 'dim', `${who} 승률 ${j.before.toFixed(0)}% → ${j.after.toFixed(0)}%`));
-
   const before = evals[i];
   if (!j.isBest && before.bestmove) {
-    const line = uciLineToSan(game.positions[i], before.pv.length ? before.pv : [before.bestmove]);
+    const pv = before.pv.length ? before.pv : [before.bestmove];
+    const line = uciLineToSan(game.positions[i], pv);
     if (line.length) {
+      // 최선수 버튼: 누르면 둔 수 대신 그 수를 두고, 이어지는 수순이 변화수로 붙는다.
       const row = el('div', 'best-line');
-      const label = el('span');
-      label.append('최선은 ', el('strong', '', line[0]));
-      row.append(label);
-      const btn = el('button', state.showBest ? 'on' : '', state.showBest ? '둔 수로 돌아가기' : '판에서 보기');
+      row.append(el('span', '', '최선은'));
+      const btn = el('button', 'best-move', line[0]);
+      btn.type = 'button';
+      btn.title = '이 수를 대신 둬 보기';
       btn.addEventListener('click', () => {
-        state.showBest = !state.showBest;
-        render();
+        state.vIdx = 0;
+        state.ply = i;
+        playLine(pv);
       });
       row.append(btn);
       box.append(row);

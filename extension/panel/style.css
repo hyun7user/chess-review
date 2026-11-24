@@ -147,11 +147,17 @@ button.ghost:hover { background: #34332f; }
 .tag.mistake { background: var(--c-mistake); }
 .tag.blunder { background: var(--c-blunder); }
 .detail .ev { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--dim); }
+.detail .ev.chip { font-size: 17px; font-weight: 800; border-radius: 7px; padding: 2px 10px; min-width: 3.2em; text-align: center; }
+.detail .ev.chip.w { background: #efede6; color: #1c1b19; }
+.detail .ev.chip.b { background: #121110; color: #f1efe8; border: 1px solid #5a5953; }
 .detail p { margin: 6px 0 0; }
 .detail .dim { color: var(--dim); }
 .detail .best-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.detail .best-line strong { color: var(--c-best); }
-.detail button.on { background: var(--c-best); border-color: var(--c-best); color: #0f1f12; font-weight: 700; }
+.detail button.best-move {
+  background: var(--c-best); border-color: var(--c-best); color: #0f1f12;
+  font-weight: 800; font-size: 15px; padding: 5px 12px;
+}
+.detail button.best-move:hover { background: #74c184; border-color: #74c184; }
 
 /* 엔진 추천 수순 */
 .lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; }
