@@ -420,16 +420,55 @@ function evalChip(ev) {
   return el('span', 'ev chip ' + (winPercent(ev) >= 50 ? 'w' : 'b'), evalLabel(ev));
 }
 
+// 변화수에서 다음에 둘 최선수. 실시간 엔진의 첫 줄을 쓰고, 아직 없으면 이미 이어 붙여 둔 다음 수를 쓴다.
+function nextBest() {
+  const fen = curFen();
+  const top = live.fen === fen ? live.lines[0] : null;
+  if (top && top.pv.length) {
+    const first = lineFromUci(fen, top.pv, 1)[0];
+    if (first) return { san: first.move.san, play: () => playLine(top.pv) };
+  }
+  const v = state.variation;
+  const queued = v && v.moves[state.vIdx];
+  if (queued) return { san: queued.san, play: () => step(1) };
+  return null;
+}
+
+let detailKey = '';
 function renderDetail() {
   const { game, ply, judged, evals } = state;
   const box = $('detail');
+
+  // 엔진 갱신 때마다 다시 만들면 누르는 도중에 버튼이 바뀌어 클릭이 씹힌다. 내용이 바뀔 때만 다시 만든다.
+  const next = inVar() ? nextBest() : null;
+  const jNow = !inVar() && ply > 0 ? judged[ply - 1] : null;
+  const key = JSON.stringify([
+    state.runId, ply, state.vIdx, state.variation ? state.variation.moves.length : 0,
+    jNow && jNow.cls, evalLabel(curEval()), next && next.san, inVar() && isTerminal(curFen()),
+    !inVar() && ply > 0 && evals[ply - 1] ? evals[ply - 1].bestmove : null,
+  ]);
+  if (key === detailKey) return;
+  detailKey = key;
   box.replaceChildren();
 
   if (inVar()) {
     const head = el('div', 'head');
     head.append(el('span', 'mv', moveLabel(curMove())), el('span', 'tag var', '변화수'));
     head.append(evalChip(curEval()));
-    box.append(head, el('p', 'dim', '본 기보에서 갈라진 수순입니다. 판에서 계속 두거나, 아래 엔진 추천을 눌러 이어 갈 수 있습니다.'));
+    box.append(head);
+    // 최선수 버튼을 계속 눌러 엔진의 최선 수순을 한 수씩 이어 둘 수 있다.
+    const row = el('div', 'best-line');
+    if (isTerminal(curFen())) {
+      row.append(el('span', 'dim', '더 둘 수가 없는 포지션입니다.'));
+    } else {
+      row.append(el('span', '', '최선은')); // 본 기보 카드와 같은 문구라 버튼이 같은 자리에 온다
+      const btn = el('button', 'best-move', next ? next.san : '계산 중…');
+      btn.type = 'button';
+      btn.disabled = !next;
+      if (next) btn.addEventListener('click', () => next.play());
+      row.append(btn);
+    }
+    box.append(row, el('p', 'dim', '버튼을 계속 누르면 최선 수순이 이어집니다. 판에서 직접 둬도 됩니다.'));
     return;
   }
 
