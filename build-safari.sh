@@ -27,5 +27,17 @@ APP="../build/Build/Products/Release/ChessReview.app"
 mkdir -p "$HOME/Applications"
 rm -rf "$HOME/Applications/ChessReview.app"
 cp -R "$APP" "$HOME/Applications/"
+
+# 빌드 폴더에 남은 앱도 Safari가 확장으로 잡아서 목록에 두 개가 뜬다. 등록을 풀고 지운다.
+LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+BUILT="$(cd "$(dirname "$APP")" && pwd)/ChessReview.app"
+LOOSE="$(dirname "$BUILT")/ChessReview Extension.appex"
+pluginkit -r "$BUILT/Contents/PlugIns/ChessReview Extension.appex" 2>/dev/null || true
+pluginkit -r "$LOOSE" 2>/dev/null || true
+"$LSREG" -u "$BUILT" 2>/dev/null || true
+rm -rf "$BUILT" "$LOOSE"
+pluginkit -a "$HOME/Applications/ChessReview.app/Contents/PlugIns/ChessReview Extension.appex" 2>/dev/null || true
+"$LSREG" -f "$HOME/Applications/ChessReview.app" 2>/dev/null || true
+
 echo "설치됨: $HOME/Applications/ChessReview.app"
 echo "한 번 실행한 뒤 Safari 설정 > 확장에서 '체스 복기'를 켜 주세요."

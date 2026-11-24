@@ -23,13 +23,22 @@
   const onGamePage = () => /^\/(game|play)(\/|$)/.test(location.pathname);
 
   // 기물 아이콘 표기(figurine)를 켠 계정은 기물 글자가 아이콘의 data-figurine 에 들어 있다.
+  // 속성이 없으면 아이콘 클래스 이름(knight-white 등)에서 기물을 알아낸다.
+  const PIECE_BY_CLASS = [['knight', 'N'], ['bishop', 'B'], ['rook', 'R'], ['queen', 'Q'], ['king', 'K']];
+
+  function figurineOf(el) {
+    if (el.hasAttribute('data-figurine')) return el.getAttribute('data-figurine');
+    const cls = typeof el.className === 'string' ? el.className : '';
+    if (!/icon-font-chess|figurine/.test(cls)) return null;
+    const hit = PIECE_BY_CLASS.find(([name]) => cls.includes(name));
+    return hit ? hit[1] : null;
+  }
+
   function textWithFigurines(node) {
     let out = '';
     for (const child of node.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) out += child.textContent;
-      else if (child.nodeType === Node.ELEMENT_NODE) {
-        out += child.hasAttribute('data-figurine') ? child.getAttribute('data-figurine') : textWithFigurines(child);
-      }
+      else if (child.nodeType === Node.ELEMENT_NODE) out += figurineOf(child) ?? textWithFigurines(child);
     }
     return out;
   }
