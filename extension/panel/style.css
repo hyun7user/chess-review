@@ -225,3 +225,13 @@ button.ghost:hover { background: #34332f; }
 
 body.embed #app { padding: 8px; }
 body.embed .foot { display: none; }
+
+/* 넓은 모드(2단 배치)에서는 기보를 크게 보여 준다 */
+@media (min-width: 761px) {
+  .moves { font-size: 16px; max-height: 440px; grid-template-columns: 2.6em 1fr 1fr; gap: 3px 6px; padding: 10px; }
+  .moves .ply { padding: 5px 9px; }
+  .moves .ply .m { font-size: 12px; }
+  .variation .var-moves { font-size: 16px; gap: 3px 4px; }
+  .variation .var-moves button { padding: 3px 7px; }
+  .lines .line { font-size: 15px; padding: 7px 9px; }
+}
