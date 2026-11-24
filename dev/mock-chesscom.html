@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>chess.com 목업 (content script 시험용)</title>
+<link rel="stylesheet" href="/extension/content.css">
+<style>
+  body { font: 14px -apple-system, sans-serif; background: #302e2b; color: #eee; padding: 16px; max-width: 520px; }
+  button { margin: 0 6px 8px 0; padding: 6px 10px; }
+  .main-line-row { padding: 2px 0; }
+  .node { display: inline-block; min-width: 70px; }
+  #status { color: #9c9; }
+</style>
+</head>
+<body>
+<h3>chess.com 목업</h3>
+<p>실제 chess.com과 같은 구조의 수 목록을 흉내 내서 content.js를 시험합니다.</p>
+<button id="play">한 수 두기</button>
+<button id="finish">게임 끝내기</button>
+<button id="restart">새 대국 시작</button>
+<p id="status">대국 중</p>
+
+<div class="player-component player-top"><span class="cc-user-username-component">상대</span></div>
+<wc-chess-board class="board"></wc-chess-board>
+<div class="player-component player-bottom"><span class="cc-user-username-component">나</span></div>
+<wc-simple-move-list class="move-list" id="list"></wc-simple-move-list>
+
+<script>
+  // 확장 API 흉내: 패널을 같은 서버에서 불러오게 한다.
+  history.replaceState(null, '', '/game/live/1');
+  window.chrome = {
+    runtime: {
+      getURL: (p) => location.origin + '/extension/' + p,
+      sendMessage: (m) => console.log('sendMessage', m),
+    },
+  };
+
+  const SANS = 'e4 e5 Nf3 Nc6 Bc4 Nd4 Nxe5 Qg5 Nxf7 Qxg2 Rf1 Qxe4+ Be2 Nf3#'.split(' ');
+  const list = document.getElementById('list');
+  let n = 0;
+
+  function addMove() {
+    if (n >= SANS.length) return;
+    let row = list.lastElementChild;
+    if (n % 2 === 0) {
+      row = document.createElement('div');
+      row.className = 'main-line-row move-list-row';
+      row.dataset.wholeMoveNumber = n / 2 + 1;
+      row.append(n / 2 + 1 + '. ');
+      list.append(row);
+    }
+    const node = document.createElement('div');
+    node.className = 'node main-line-ply ' + (n % 2 === 0 ? 'white-move' : 'black-move');
+    const span = document.createElement('span');
+    span.className = 'node-highlight-content';
+    const san = SANS[n];
+    // 기물 아이콘 표기도 같이 시험한다.
+    if (/^[NBRQK]/.test(san) && n % 4 === 2) {
+      const fig = document.createElement('span');
+      fig.dataset.figurine = san[0];
+      span.append(fig, san.slice(1) + ' ');
+    } else span.textContent = san + ' ';
+    node.append(span);
+    row.append(node);
+    n++;
+  }
+
+  document.getElementById('play').onclick = addMove;
+  document.getElementById('finish').onclick = () => {
+    while (n < SANS.length) addMove();
+    const row = document.createElement('div');
+    row.className = 'main-line-row move-list-row result-row';
+    row.innerHTML = '<span class="game-result">0-1 </span>';
+    list.append(row);
+    document.getElementById('status').textContent = '게임 끝';
+  };
+  document.getElementById('restart').onclick = () => {
+    list.replaceChildren();
+    n = 0;
+    document.getElementById('status').textContent = '대국 중';
+  };
+
+  for (let i = 0; i < 4; i++) addMove();
+</script>
+<script src="/extension/content.js"></script>
+</body>
+</html>

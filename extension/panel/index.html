@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>체스 복기</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+  <header class="top">
+    <h1>체스 복기</h1>
+    <div class="top-actions">
+      <button id="newGameBtn" class="ghost" hidden>다른 기보</button>
+      <button id="closeBtn" class="ghost" hidden aria-label="패널 닫기">닫기</button>
+    </div>
+  </header>
+
+  <section id="loader" class="card" hidden>
+    <label for="pgn">PGN을 붙여넣거나, 수를 띄어쓰기로 적어 주세요.</label>
+    <textarea id="pgn" rows="9" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 …"></textarea>
+    <div class="row">
+      <button id="analyzeBtn" class="primary">분석 시작</button>
+      <button id="sampleBtn" class="ghost">예시 게임 넣기</button>
+    </div>
+    <p id="loadError" class="error" hidden></p>
+  </section>
+
+  <section id="review" hidden>
+    <div class="players card">
+      <div class="player"><span class="dot w"></span><span id="whiteName" class="name"></span><span id="whiteAcc" class="acc"></span></div>
+      <div id="result" class="result"></div>
+      <div class="player right"><span id="blackAcc" class="acc"></span><span id="blackName" class="name"></span><span class="dot b"></span></div>
+    </div>
+
+    <div class="layout">
+      <div class="board-col">
+        <div class="board-wrap">
+          <div id="evalBar" class="eval-bar" title="백 승률"><div id="evalFill"></div><span id="evalText"></span></div>
+          <div id="board"></div>
+        </div>
+        <div class="nav">
+          <button id="firstBtn" aria-label="처음으로">⏮</button>
+          <button id="prevBtn" aria-label="이전 수">◀</button>
+          <button id="nextBtn" aria-label="다음 수">▶</button>
+          <button id="lastBtn" aria-label="끝으로">⏭</button>
+          <button id="flipBtn" aria-label="판 뒤집기">⇅</button>
+          <span class="spacer"></span>
+          <button id="prevBadBtn" class="ghost">◀ 실수</button>
+          <button id="nextBadBtn" class="ghost">실수 ▶</button>
+        </div>
+      </div>
+
+      <div class="side-col">
+        <div id="progress" class="card progress">
+          <div class="progress-line"><span id="progressText">엔진 준비 중…</span></div>
+          <div class="bar"><div id="progressFill"></div></div>
+        </div>
+
+        <div id="detail" class="card detail"></div>
+
+        <div class="card">
+          <svg id="graph" class="graph" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="승률 그래프"></svg>
+        </div>
+
+        <table id="summary" class="card summary">
+          <thead><tr><th></th><th>백</th><th>흑</th></tr></thead>
+          <tbody>
+            <tr><td>정확도</td><td id="sumAccW">–</td><td id="sumAccB">–</td></tr>
+            <tr class="inaccuracy"><td>부정확 ?!</td><td id="sumInaW">–</td><td id="sumInaB">–</td></tr>
+            <tr class="mistake"><td>실수 ?</td><td id="sumMisW">–</td><td id="sumMisB">–</td></tr>
+            <tr class="blunder"><td>블런더 ??</td><td id="sumBluW">–</td><td id="sumBluB">–</td></tr>
+          </tbody>
+        </table>
+
+        <div id="moves" class="card moves"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">엔진: Stockfish 19 lite (GPLv3) · 끝난 게임 복기 전용</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
