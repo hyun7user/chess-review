@@ -21,7 +21,7 @@ const SAMPLE_PGN = `[Event "Paris"]
 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
 
 const $ = (id) => document.getElementById(id);
-const board = new Board($('board'), new URL('./pieces/', import.meta.url).href);
+const board = new Board($('board'));
 const newEngine = () =>
   new Engine(
     new URL('./engine-worker.js', import.meta.url),

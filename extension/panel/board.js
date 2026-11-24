@@ -1,13 +1,14 @@
 // 체스판. FEN을 받아 그리고, 마지막 수 강조·화살표·판정 배지·이동 애니메이션을 얹는다.
 // setHandlers 를 주면 마우스로 기물을 집어 옮길 수 있다(눌러서 끌기, 또는 기물 → 칸 차례로 누르기).
 
+import { PIECES } from './pieces.js';
+
 const FILES = 'abcdefgh';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export class Board {
-  constructor(el, pieceBase) {
+  constructor(el) {
     this.el = el;
-    this.pieceBase = pieceBase;
     el.classList.add('cb');
     this.grid = document.createElement('div');
     this.grid.className = 'cb-grid';
@@ -103,7 +104,7 @@ export class Board {
         if (p) {
           const img = document.createElement('img');
           const color = p === p.toUpperCase() ? 'w' : 'b';
-          img.src = `${this.pieceBase}${color}${p.toUpperCase()}.svg`;
+          img.src = PIECES[color + p.toUpperCase()];
           img.alt = '';
           img.draggable = false;
           sq.append(img);

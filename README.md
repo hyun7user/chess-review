@@ -15,7 +15,7 @@ chess.com에서 게임이 끝나면 바로 옆에 패널을 띄워 스톡피쉬�
 | `extension/panel/` | 분석 화면. 확장 없이 일반 웹페이지로도 열린다 |
 | `extension/panel/analysis.js` | 기보 파싱, 승률 변환, 수 판정, 2단계 분석 |
 | `extension/panel/vendor/` | Stockfish 19 lite (WASM, GPLv3), chess.js 1.4.0 (BSD-2) |
-| `extension/panel/pieces/` | cburnett 기물 그림 (lichess 저장소, GPLv2+) |
+| `extension/panel/pieces/` | cburnett 기물 그림 원본 (lichess 저장소, GPLv2+). 화면은 이걸 묶은 `pieces.js` 를 쓴다. 그림을 바꾸면 `python3 dev/make-pieces.py` |
 | `safari/` | `safari-web-extension-converter` 가 만든 Xcode 프로젝트 |
 | `dev/mock-chesscom.html` | chess.com 수 목록을 흉내 낸 시험용 페이지 |
 
