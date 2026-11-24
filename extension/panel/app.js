@@ -4,7 +4,6 @@ import {
 import { Engine } from './engine.js';
 import { Board } from './board.js';
 
-const api = globalThis.browser ?? globalThis.chrome;
 const params = new URLSearchParams(location.search);
 const embedded = params.has('embed');
 const HOST_ORIGINS = ['https://www.chess.com'];
@@ -61,7 +60,7 @@ async function startReview(input) {
 
   $('loader').hidden = true;
   $('review').hidden = false;
-  $('newGameBtn').hidden = embedded;
+  $('newGameBtn').hidden = false;
   $('whiteName').textContent = game.white;
   $('blackName').textContent = game.black;
   $('result').textContent = game.result.replace('1/2-1/2', '½-½');
@@ -382,9 +381,13 @@ if (embedded) {
     const msg = e.data;
     if (!msg || msg.source !== 'chess-review-host') return;
     hostOrigin = e.origin;
-    if (msg.type === 'game' && !gotGame) {
+    if (gotGame) return;
+    if (msg.type === 'game') {
       gotGame = true;
       startReview(msg.game);
+    } else if (msg.type === 'manual') {
+      gotGame = true;
+      showLoader();
     }
   });
   $('closeBtn').addEventListener('click', () => {
@@ -401,15 +404,14 @@ if (embedded) {
   announce();
   let tries = 0;
   const again = setInterval(() => {
-    if (gotGame || ++tries > 16) clearInterval(again);
-    else announce();
+    if (gotGame) clearInterval(again);
+    else if (++tries > 16) {
+      // 끝내 못 받으면 빈 화면으로 두지 않고 직접 붙여넣을 수 있게 한다.
+      clearInterval(again);
+      gotGame = true;
+      showLoader('페이지에서 기보를 받지 못했습니다. PGN을 직접 붙여넣어 주세요.');
+    } else announce();
   }, 500);
-} else if (params.get('from') === 'storage' && api?.storage) {
-  // 패널을 페이지에 못 붙였을 때: 새 탭으로 열리고 저장해 둔 기보를 읽는다.
-  api.storage.local.get('pendingGame').then((data) => {
-    if (data && data.pendingGame) startReview(data.pendingGame);
-    else showLoader();
-  });
 } else {
   showLoader();
 }

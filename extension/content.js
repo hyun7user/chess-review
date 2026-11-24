@@ -63,20 +63,30 @@
     return flipped ? { white: top, black: bottom, flipped } : { white: bottom, black: top, flipped };
   }
 
+  // 페이지 상태: 'playing'(대국 중) / 'finished'(끝난 게임) / 'none'(게임 없음)
+  let stickyKey = null; // 한 번 끝난 걸 확인한 게임
+  function readState() {
+    const sans = onGamePage() ? readMoves() : [];
+    if (sans.length === 0) return { kind: 'none' };
+    const key = location.pathname + '|' + sans.join(' ');
+    const result = readResult();
+    const finished = result || document.querySelector(SELECTORS.gameOverModal) || key === stickyKey;
+    if (!finished) return { kind: 'playing' };
+    return { kind: 'finished', key, game: { sans, result, ...readPlayers() } };
+  }
+
   // ---------- 패널 ----------
+
+  const MANUAL = 'manual'; // 도구 막대 아이콘으로 연 빈 패널(기보 직접 붙여넣기)
 
   let root = null;
   let frame = null;
   let fab = null;
-  let readyTimer = null;
   let currentGame = null;
   let shownKey = null; // 지금 패널에 떠 있는 게임
   let dismissedKey = null; // 사용자가 닫은 게임(다시 자동으로 열지 않는다)
-  let stickyKey = null; // 한 번 끝난 걸 확인한 게임
-  let frameBlocked = false; // 페이지 정책 때문에 패널을 못 붙이는 환경
 
   function removePanel() {
-    clearTimeout(readyTimer);
     root?.remove();
     root = frame = null;
     shownKey = null;
@@ -87,30 +97,22 @@
     fab = null;
   }
 
-  function showFab(label, onClick) {
+  function showFab(onClick) {
     removeFab();
     fab = document.createElement('button');
     fab.id = 'chess-review-fab';
     fab.type = 'button';
-    fab.textContent = label;
+    fab.textContent = '복기';
     fab.addEventListener('click', onClick);
     document.documentElement.append(fab);
   }
 
-  function openInTab(game) {
-    api.runtime.sendMessage({ type: 'open-tab', game });
-  }
-
+  // game 이 null 이면 패널이 기보 입력 화면으로 뜬다.
   function openPanel(game, key) {
     removePanel();
     removeFab();
     currentGame = game;
     shownKey = key;
-
-    if (frameBlocked) {
-      showFab('복기 열기', () => openInTab(game));
-      return;
-    }
 
     root = document.createElement('div');
     root.id = 'chess-review-root';
@@ -119,14 +121,19 @@
     frame.src = api.runtime.getURL('panel/index.html?embed=1');
     root.append(frame);
     document.documentElement.append(root);
+  }
 
-    // 패널이 "준비됨"을 끝내 알려 오지 않으면 페이지가 확장 프레임을 막은 것이다. 새 탭 방식으로 바꾼다.
-    readyTimer = setTimeout(() => {
-      frameBlocked = true;
-      removePanel();
-      shownKey = key;
-      showFab('복기 열기', () => openInTab(game));
-    }, 10000);
+  // 닫기: 끝난 게임이면 작은 '복기' 버튼으로 줄이고, 직접 연 빈 패널이면 그냥 없앤다.
+  function closePanel() {
+    const key = shownKey;
+    const game = currentGame;
+    removePanel();
+    if (key === MANUAL || !key) return;
+    dismissedKey = key;
+    showFab(() => {
+      dismissedKey = null;
+      openPanel(game, key);
+    });
   }
 
   window.addEventListener('message', (e) => {
@@ -136,38 +143,33 @@
     const msg = e.data;
     if (!msg || msg.source !== 'chess-review-panel') return;
     if (msg.type === 'ready') {
-      clearTimeout(readyTimer);
       // 받는 창을 직접 지정해서 보내고, 내용도 끝난 게임의 수 목록뿐이라 대상 origin은 열어 둔다.
-      frame.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game: currentGame }, '*');
+      const reply = currentGame ? { type: 'game', game: currentGame } : { type: 'manual' };
+      frame.contentWindow.postMessage({ source: 'chess-review-host', ...reply }, '*');
     } else if (msg.type === 'close') {
-      const key = shownKey;
-      const game = currentGame;
-      removePanel();
-      dismissedKey = key;
-      showFab('복기', () => {
-        dismissedKey = null;
-        openPanel(game, key);
-      });
+      closePanel();
     }
+  });
+
+  // 도구 막대 아이콘: 패널을 열고 닫는다. 대국 중에는 열지 않는다.
+  api.runtime.onMessage?.addListener((msg) => {
+    if (!msg || msg.type !== 'toggle-panel') return;
+    if (root) return closePanel();
+    const state = readState();
+    if (state.kind === 'playing') return;
+    if (state.kind === 'finished') {
+      stickyKey = state.key;
+      dismissedKey = null;
+      openPanel(state.game, state.key);
+    } else openPanel(null, MANUAL);
   });
 
   // ---------- 감시 ----------
 
   function check() {
-    if (!onGamePage()) {
-      stickyKey = dismissedKey = null;
-      removePanel();
-      removeFab();
-      return;
-    }
+    const state = readState();
 
-    const sans = readMoves();
-    const key = location.pathname + '|' + sans.join(' ');
-    const result = readResult();
-    const finished =
-      sans.length > 0 && (result || document.querySelector(SELECTORS.gameOverModal) || key === stickyKey);
-
-    if (!finished) {
+    if (state.kind === 'playing') {
       // 진행 중이거나 새 대국이 시작됐다. 엔진이 돌고 있었다면 여기서 같이 꺼진다.
       stickyKey = dismissedKey = null;
       removePanel();
@@ -175,13 +177,20 @@
       return;
     }
 
-    stickyKey = key;
-    if (key === shownKey || key === dismissedKey) return;
-    openPanel({ sans, result, ...readPlayers() }, key);
+    if (state.kind === 'none') {
+      stickyKey = dismissedKey = null;
+      if (shownKey !== MANUAL) removePanel();
+      removeFab();
+      return;
+    }
+
+    stickyKey = state.key;
+    if (state.key === shownKey || state.key === dismissedKey) return;
+    openPanel(state.game, state.key);
   }
 
-  let timer = null;
   // 대국 중에는 시계 때문에 DOM이 쉬지 않고 바뀐다. 미루기(debounce)가 아니라 0.5초에 한 번만 본다.
+  let timer = null;
   const schedule = () => {
     if (timer) return;
     timer = setTimeout(() => {

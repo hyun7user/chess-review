@@ -11,7 +11,7 @@
     "512": "icons/icon-512.png"
   },
   "action": {
-    "default_title": "체스 복기 열기",
+    "default_title": "체스 복기 패널 열기/닫기",
     "default_icon": {
       "48": "icons/icon-48.png",
       "96": "icons/icon-96.png"
@@ -20,7 +20,6 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["storage"],
   "content_scripts": [
     {
       "matches": ["https://www.chess.com/*"],

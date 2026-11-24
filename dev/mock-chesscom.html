@@ -31,7 +31,7 @@
   window.chrome = {
     runtime: {
       getURL: (p) => location.origin + '/extension/' + p,
-      sendMessage: (m) => console.log('sendMessage', m),
+      onMessage: { addListener: (fn) => { window.__toggle = () => fn({ type: 'toggle-panel' }); } },
     },
   };
 
