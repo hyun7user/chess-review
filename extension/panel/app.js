@@ -96,6 +96,16 @@ renderSoundBtn();
 const LIVE_LINES = 3;
 const live = { engine: null, pumping: false, running: false, fen: null, want: null, lines: [], error: '', gen: 0 };
 
+// 한 번 계산한 포지션은 기억해 둔다. 수를 앞뒤로 넘기거나 같은 자리로 돌아오면 다시 계산하지 않는다.
+// fen → { lines, done }  done 은 엔진이 한도까지 다 본 경우.
+const lineCache = new Map();
+const LINE_CACHE_MAX = 600;
+function rememberLines(fen, lines, done) {
+  lineCache.delete(fen);
+  lineCache.set(fen, { lines, done });
+  if (lineCache.size > LINE_CACHE_MAX) lineCache.delete(lineCache.keys().next().value);
+}
+
 function liveSet(fen) {
   if (live.want === fen) return;
   live.want = fen;
@@ -105,6 +115,14 @@ function liveSet(fen) {
 async function livePump() {
   if (live.pumping) {
     if (live.running) live.engine.stop();
+    return;
+  }
+  // 이미 다 계산해 둔 포지션이면 엔진을 깨우지 않는다.
+  const known = live.want && lineCache.get(live.want);
+  if (known && known.done && !live.running) {
+    live.fen = live.want;
+    live.lines = known.lines.slice();
+    scheduleRender();
     return;
   }
   live.pumping = true;
@@ -123,17 +141,23 @@ async function livePump() {
     }
     while (gen === live.gen && live.want !== live.fen) {
       const fen = live.want;
+      const cached = fen ? lineCache.get(fen) : null;
       live.fen = fen;
-      live.lines = [];
+      live.lines = cached ? cached.lines.slice() : [];
       scheduleRender();
-      if (!fen || isTerminal(fen)) continue;
+      if (!fen || isTerminal(fen) || (cached && cached.done)) continue;
       live.running = true;
       await live.engine.stream(fen, { depth: 22, movetime: 8000 }, (info) => {
         if (gen !== live.gen || live.want !== fen) return;
+        // 전에 보다 만 결과가 있으면, 새 계산이 그 깊이를 넘어설 때까지는 기억한 쪽을 보여 준다.
+        const old = live.lines[info.multipv - 1];
+        if (old && old.depth > info.depth) return;
         live.lines[info.multipv - 1] = toWhite(info, fen);
+        rememberLines(fen, live.lines.slice(), false);
         scheduleRender();
       });
       live.running = false;
+      if (gen === live.gen && live.want === fen && live.lines.length) rememberLines(fen, live.lines.slice(), true);
     }
   } catch (err) {
     if (gen === live.gen) {
@@ -153,6 +177,54 @@ async function livePump() {
 function liveStop() {
   if (live.engine) live.engine.terminate();
   Object.assign(live, { engine: null, pumping: false, running: false, fen: null, want: null, lines: [], error: '', gen: live.gen + 1 });
+}
+
+// ---------- 전체 분석 결과 저장 ----------
+// 같은 게임을 다시 열면(패널을 다시 띄우거나 페이지를 새로 열어도) 분석을 다시 돌리지 않는다.
+
+const STORE_PREFIX = 'chess-review-game:';
+const STORE_INDEX = 'chess-review-games';
+const STORE_MAX = 30;
+
+function gameKey(game) {
+  const text = game.positions[0] + '|' + game.moves.map((m) => m.lan).join(' ');
+  let h1 = 5381;
+  let h2 = 52711;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = (h1 * 33) ^ c;
+    h2 = (h2 * 33) ^ c;
+  }
+  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + game.moves.length;
+}
+
+function loadAnalysis(game) {
+  try {
+    const raw = localStorage.getItem(STORE_PREFIX + gameKey(game));
+    const evals = raw && JSON.parse(raw);
+    return Array.isArray(evals) && evals.length === game.positions.length && evals.every(Boolean) ? evals : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveAnalysis(game, evals) {
+  try {
+    const key = gameKey(game);
+    const slim = evals.map((e) => ({ ...e, pv: (e.pv || []).slice(0, 10) }));
+    localStorage.setItem(STORE_PREFIX + key, JSON.stringify(slim));
+    let index = [];
+    try {
+      index = JSON.parse(localStorage.getItem(STORE_INDEX)) || [];
+    } catch {
+      index = [];
+    }
+    index = [key, ...index.filter((k) => k !== key)];
+    for (const old of index.splice(STORE_MAX)) localStorage.removeItem(STORE_PREFIX + old);
+    localStorage.setItem(STORE_INDEX, JSON.stringify(index));
+  } catch {
+    // 저장소를 못 쓰는 환경이면 이번 화면에서만 기억한다
+  }
 }
 
 // ---------- 시작 ----------
@@ -191,6 +263,17 @@ async function startReview(input) {
   $('blackName').textContent = game.black;
   $('result').textContent = game.result.replace('1/2-1/2', '½-½');
   buildMoveList();
+
+  const saved = loadAnalysis(game);
+  if (saved) {
+    state.evals = saved;
+    state.judged = judge(game, saved);
+    state.done = true;
+    setProgress('분석 완료 · 저장해 둔 결과', 1);
+    render();
+    return;
+  }
+
   setProgress('엔진 준비 중…', 0);
   render();
 
@@ -212,6 +295,7 @@ async function startReview(input) {
         else {
           state.done = true;
           setProgress('분석 완료', 1);
+          saveAnalysis(game, state.evals);
           scheduleRender();
         }
       },
@@ -745,12 +829,8 @@ if (embedded) {
     renderSize();
     toHost({ type: 'resize', wide });
   });
-  $('closeBtn').addEventListener('click', () => {
-    state.runId++;
-    if (state.engine) state.engine.terminate();
-    liveStop();
-    toHost({ type: 'close' });
-  });
+  // 닫기는 패널을 숨길 뿐이다. 분석 결과와 보던 자리를 그대로 두었다가 다시 열면 이어서 보여 준다.
+  $('closeBtn').addEventListener('click', () => toHost({ type: 'close' }));
   // 부모가 아직 듣고 있지 않을 수 있으니 기보를 받을 때까지 "준비됨"을 몇 번 되풀이한다.
   const announce = () => {
     for (const origin of HOST_ORIGINS) {

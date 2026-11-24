@@ -135,6 +135,7 @@
   let currentGame = null;
   let shownKey = null; // 지금 패널에 떠 있는 게임
   let dismissedKey = null; // 사용자가 닫은 게임(다시 자동으로 열지 않는다)
+  let hidden = false; // 닫기를 눌러 숨겨 둔 상태(패널과 분석 결과는 살아 있다)
 
   // 패널 너비는 두 단계(기본 / 넓게)이고, 고른 값을 기억해 둔다.
   const WIDE_KEY = 'chess-review-wide';
@@ -146,12 +147,18 @@
   }
   const sound = globalThis.chessReviewSound;
   // 패널이 떠 있는 동안 이 페이지에서 누른 것도 소리 허용으로 쓴다(방향키로 넘길 때 소리를 여기서 낸다).
-  if (sound) sound.watch(window, () => !!frame);
+  if (sound) sound.watch(window, () => !!frame && !hidden);
 
   function removePanel() {
     root?.remove();
     root = frame = null;
     shownKey = null;
+    hidden = false;
+  }
+
+  function setHidden(value) {
+    hidden = value;
+    if (root) root.style.display = value ? 'none' : '';
   }
 
   function removeFab() {
@@ -187,17 +194,20 @@
     document.documentElement.append(root);
   }
 
-  // 닫기: 끝난 게임이면 작은 '복기' 버튼으로 줄이고, 직접 연 빈 패널이면 그냥 없앤다.
+  // 닫기: 패널을 없애지 않고 숨긴다. 분석 결과와 보던 자리가 남아서 다시 열면 바로 이어진다.
+  // (새 대국이 시작되면 check() 가 숨겨 둔 패널까지 완전히 없앤다.)
   function closePanel() {
-    const key = shownKey;
-    const game = currentGame;
-    removePanel();
-    if (key === MANUAL || !key) return;
-    dismissedKey = key;
-    showFab(() => {
-      dismissedKey = null;
-      openPanel(game, key);
-    });
+    if (!root) return;
+    if (shownKey === MANUAL) return removePanel(); // 직접 연 빈 패널은 남길 게 없다
+    setHidden(true);
+    dismissedKey = shownKey;
+    showFab(reopenPanel);
+  }
+
+  function reopenPanel() {
+    removeFab();
+    dismissedKey = null;
+    setHidden(false);
   }
 
   window.addEventListener('message', (e) => {
@@ -257,7 +267,7 @@
   window.addEventListener(
     'keydown',
     (e) => {
-      if (!frame || !currentGame || !NAV_KEYS.includes(e.key)) return;
+      if (!frame || hidden || !currentGame || !NAV_KEYS.includes(e.key)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target;
       if (t instanceof Element && (t.closest('input, textarea, select') || t.isContentEditable)) return;
@@ -272,7 +282,7 @@
   // 도구 막대 아이콘: 패널을 열고 닫는다. 대국 중에는 열지 않는다.
   api.runtime.onMessage?.addListener((msg) => {
     if (!msg || msg.type !== 'toggle-panel') return;
-    if (root) return closePanel();
+    if (root) return hidden ? reopenPanel() : closePanel();
     const state = readState();
     if (state.kind === 'playing') return;
     if (state.kind === 'finished') {
