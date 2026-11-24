@@ -69,7 +69,10 @@ async function startReview(input) {
   render();
 
   try {
-    const engine = new Engine(new URL('./vendor/stockfish-19-lite-single.js', import.meta.url));
+    const engine = new Engine(
+      new URL('./engine-worker.js', import.meta.url),
+      new URL('./vendor/stockfish-19-lite-single.wasm', import.meta.url),
+    );
     state.engine = engine;
     await engine.init();
     if (myRun !== state.runId) return;

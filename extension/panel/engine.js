@@ -21,13 +21,23 @@ function parseInfo(line) {
   return out.cp === null && out.mate === null ? null : out;
 }
 
+const ERROR_PREFIX = 'chess-review-error ';
+
 export class Engine {
-  constructor(url) {
-    this.worker = new Worker(url);
+  // workerUrl: engine-worker.js, wasmUrl: 스톡피쉬 WASM 파일
+  constructor(workerUrl, wasmUrl) {
+    this.wasmUrl = wasmUrl;
+    this.worker = new Worker(workerUrl);
     this._on = null;
     this._fail = null;
+    this._error = null;
     this.worker.onmessage = (e) => {
       const line = typeof e.data === 'string' ? e.data : String(e.data);
+      if (line.startsWith(ERROR_PREFIX)) {
+        this._error = new Error(line.slice(ERROR_PREFIX.length));
+        if (this._fail) this._fail(this._error);
+        return;
+      }
       if (this._on) this._on(line);
     };
     this.worker.onerror = (e) => {
@@ -59,6 +69,18 @@ export class Engine {
   }
 
   async init() {
+    // WASM 은 페이지에서 받아 Worker 로 넘긴다(Worker 안에서는 확장 주소를 제대로 못 만든다).
+    let wasm;
+    try {
+      const res = await fetch(this.wasmUrl);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      wasm = await res.arrayBuffer();
+    } catch (err) {
+      throw new Error('엔진 파일을 받지 못했습니다 (' + (err.message || err) + ')');
+    }
+    this.worker.postMessage({ wasm }, [wasm]);
+    if (this._error) throw this._error;
+
     const ok = this._wait((l) => l === 'uciok', 30000);
     this._send('uci');
     await ok;
