@@ -11,7 +11,7 @@
 }
 
 #chess-review-root.wide {
-  width: min(840px, 100vw);
+  width: min(980px, 100vw);
 }
 
 #chess-review-root iframe {
