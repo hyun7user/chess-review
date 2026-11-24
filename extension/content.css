@@ -17,21 +17,25 @@
   display: block;
 }
 
+/* 닫아 둔 패널을 다시 여는 버튼. 오른쪽 가장자리 위쪽에 세로 탭으로 붙여 chess.com 버튼을 가리지 않게 한다. */
 #chess-review-fab {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 0;
+  top: 96px;
   z-index: 2147483000;
-  padding: 10px 16px;
+  padding: 14px 9px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 10px 0 0 10px;
   background: #7fb069;
   color: #15210f;
   font: 700 14px/1 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  writing-mode: vertical-rl;
+  letter-spacing: 0.15em;
+  box-shadow: -3px 3px 12px rgba(0, 0, 0, 0.4);
   cursor: pointer;
 }
 
 #chess-review-fab:hover {
   background: #8fbf79;
+  padding-right: 13px;
 }

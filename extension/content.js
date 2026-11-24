@@ -63,6 +63,56 @@
     return flipped ? { white: top, black: bottom, flipped } : { white: bottom, black: top, flipped };
   }
 
+  // ---------- 사이트 기록으로 기보 받기 ----------
+  // 화면 글자는 표기 설정(기물 아이콘 등)에 따라 달라져서, 게임 번호가 있으면 chess.com이 주는 기록을 쓴다.
+  // 끝난 게임으로 확인된 뒤에만 부른다.
+
+  const TCN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?{~}(^)[_]@#$,./&-*++=';
+  const sq = (i) => 'abcdefgh'[i % 8] + (Math.floor(i / 8) + 1);
+
+  // chess.com의 수 목록 부호(두 글자에 한 수)를 e2e4 꼴로 푼다.
+  function decodeMoveList(text) {
+    const out = [];
+    for (let i = 0; i + 1 < text.length; i += 2) {
+      const from = TCN.indexOf(text[i]);
+      let to = TCN.indexOf(text[i + 1]);
+      if (from < 0 || from > 63 || to < 0) return null;
+      let promo = '';
+      if (to > 63) {
+        promo = 'qnrbkp'[Math.floor((to - 64) / 3)];
+        to = from + (from < 16 ? -8 : 8) + ((to - 1) % 3) - 1;
+      }
+      out.push(sq(from) + sq(to) + promo);
+    }
+    return out;
+  }
+
+  function gameIdFromPath() {
+    const m = location.pathname.match(/^\/game\/(?:(live|daily)\/)?(\d+)/);
+    return m ? { kind: m[1] || null, id: m[2] } : null;
+  }
+
+  async function fetchRecord() {
+    const ref = gameIdFromPath();
+    if (!ref) return null;
+    for (const kind of ref.kind ? [ref.kind] : ['live', 'daily']) {
+      try {
+        const res = await fetch(`/callback/${kind}/game/${ref.id}`, { credentials: 'include' });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const g = data && data.game;
+        if (!g || !g.isFinished || typeof g.moveList !== 'string') continue;
+        const uci = decodeMoveList(g.moveList);
+        if (!uci || uci.length === 0) continue;
+        const h = g.pgnHeaders || {};
+        return { uci, white: h.White || '', black: h.Black || '', result: h.Result || '' };
+      } catch {
+        // 다음 종류로 넘어간다
+      }
+    }
+    return null;
+  }
+
   // 페이지 상태: 'playing'(대국 중) / 'finished'(끝난 게임) / 'none'(게임 없음)
   let stickyKey = null; // 한 번 끝난 걸 확인한 게임
   function readState() {
@@ -144,8 +194,30 @@
     if (!msg || msg.source !== 'chess-review-panel') return;
     if (msg.type === 'ready') {
       // 받는 창을 직접 지정해서 보내고, 내용도 끝난 게임의 수 목록뿐이라 대상 origin은 열어 둔다.
-      const reply = currentGame ? { type: 'game', game: currentGame } : { type: 'manual' };
-      frame.contentWindow.postMessage({ source: 'chess-review-host', ...reply }, '*');
+      const target = frame;
+      const game = currentGame;
+      if (!game) {
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'manual' }, '*');
+        return;
+      }
+      if (game.pending) return; // 기록을 받아 오는 중. 패널이 곧 다시 물어본다.
+      if (game.uci || game.recordTried) {
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game }, '*');
+        return;
+      }
+      game.pending = true;
+      fetchRecord().then((rec) => {
+        game.pending = false;
+        game.recordTried = true;
+        if (rec) {
+          game.uci = rec.uci;
+          game.white = rec.white || game.white;
+          game.black = rec.black || game.black;
+          game.result = rec.result || game.result;
+        }
+        if (frame !== target || currentGame !== game) return;
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game }, '*');
+      });
     } else if (msg.type === 'close') {
       closePanel();
     }

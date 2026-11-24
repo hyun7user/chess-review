@@ -13,13 +13,38 @@ function tokensToSans(text) {
     .filter((t) => t && !/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(t));
 }
 
-// input: { pgn } 또는 { sans: [...] }. 나머지 필드(white, black, result)는 그대로 얹는다.
+function playUci(list) {
+  const chess = new Chess();
+  for (const uci of list) {
+    chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  }
+  return chess;
+}
+
+function playSans(list) {
+  const chess = new Chess();
+  for (const san of list) chess.move(san);
+  return chess;
+}
+
+// input: { pgn } 또는 { uci: [...] } 또는 { sans: [...] }. 나머지 필드(white, black, result)는 그대로 얹는다.
+// uci(사이트 기록)와 sans(화면에서 읽은 글자)가 같이 오면 uci를 먼저 쓰고, 안 맞으면 sans로 넘어간다.
 export function buildGame(input) {
   let chess = new Chess();
   let headers = {};
 
-  if (Array.isArray(input.sans)) {
-    for (const san of input.sans) chess.move(san);
+  if (Array.isArray(input.uci) || Array.isArray(input.sans)) {
+    let ok = false;
+    for (const play of [() => playUci(input.uci), () => playSans(input.sans)]) {
+      try {
+        chess = play();
+        ok = chess.history().length > 0;
+      } catch {
+        ok = false;
+      }
+      if (ok) break;
+    }
+    if (!ok) throw new Error('페이지의 수 목록을 읽지 못했습니다. PGN을 직접 붙여넣어 주세요.');
   } else {
     const text = String(input.pgn || '').trim();
     if (!text) throw new Error('기보가 비어 있습니다.');
