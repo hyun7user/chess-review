@@ -539,13 +539,12 @@ function renderLines() {
     box.append(el('div', 'empty', '더 둘 수가 없는 포지션입니다.'));
     return;
   }
-  if (!lines.length) {
-    box.append(el('div', 'empty', '계산 중…'));
-    return;
-  }
+  // 계산 중이어도 칸 수를 그대로 두어 아래 내용이 위아래로 흔들리지 않게 한다.
+  let shown = 0;
   for (const line of lines) {
     const sans = lineFromUci(fen, line.pv, 8).map((x) => x.move.san);
     if (!sans.length) continue;
+    shown++;
     const btn = el('button', 'line');
     btn.type = 'button';
     btn.append(el('span', 'ev ' + (winPercent(line) >= 50 ? 'w' : 'b'), evalLabel(line)));
@@ -554,6 +553,11 @@ function renderLines() {
     btn.append(pv);
     btn.addEventListener('click', () => playLine(line.pv));
     box.append(btn);
+  }
+  for (; shown < LIVE_LINES; shown++) {
+    const slot = el('div', 'line placeholder');
+    slot.append(el('span', 'ev', '…'), el('span', 'pv', shown === 0 && !lines.length ? '계산 중…' : ''));
+    box.append(slot);
   }
 }
 

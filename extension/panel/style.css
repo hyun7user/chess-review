@@ -167,7 +167,7 @@ button.ghost:hover { background: #34332f; }
 .lines .line { min-width: 0; overflow: hidden; }
 .lines .line .pv { min-width: 0; flex: 1; }
 .lines .line {
-  display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left;
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left;
   background: #232220; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
 }
 .lines .line:hover { background: #34332f; border-color: #55534d; }
@@ -178,7 +178,14 @@ button.ghost:hover { background: #34332f; }
 .lines .line .ev.w { background: #efede6; color: #1c1b19; }
 .lines .line .ev.b { background: #121110; color: #e6e4dd; border: 1px solid #4a4944; }
 /* 수순이 길면 잘라내지 않고 다음 줄로 넘긴다 */
-.lines .line .pv { overflow-wrap: anywhere; line-height: 1.4; }
+.lines .line .pv {
+  overflow-wrap: anywhere; line-height: 1.4;
+  /* 칸 높이를 두 줄로 고정해 수를 넘길 때 패널이 흔들리지 않게 한다 */
+  height: 2.8em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.lines .line.placeholder { color: var(--dim); cursor: default; }
+.lines .line.placeholder:hover { background: #232220; border-color: var(--line); }
+.lines .line.placeholder .ev { color: var(--dim); }
 .lines .line .pv b { font-weight: 700; }
 .lines .empty { color: var(--dim); padding: 2px 4px; }
 
