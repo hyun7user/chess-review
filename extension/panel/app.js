@@ -235,7 +235,7 @@ async function startReview(input) {
     game = buildGame(input);
   } catch (err) {
     showLoader(err.message || '기보를 읽지 못했습니다.');
-    return;
+    return false;
   }
 
   const myRun = ++state.runId;
@@ -851,6 +851,7 @@ if (embedded) {
   $('closeBtn').hidden = false;
   $('sizeBtn').hidden = false;
   let gotGame = false;
+  let hostFailed = false; // 페이지가 준 기보를 읽지 못했다
   let wide = false;
   const renderSize = () => {
     $('sizeBtn').textContent = wide ? '좁게' : '넓게';
@@ -864,13 +865,20 @@ if (embedded) {
       handleKey(msg.key);
       return;
     }
-    if (gotGame) return;
+    // 화면에서 읽은 수로는 기보를 못 만들었는데 사이트 기록이 뒤늦게 온 경우: 그 기록으로 다시 시작한다.
+    // (그 사이 직접 붙여넣어 복기를 시작했다면 건드리지 않는다.)
+    const retry = hostFailed && msg.type === 'game' && Array.isArray(msg.game.uci) && $('review').hidden;
+    if (gotGame && !retry) return;
     if (msg.type === 'game' || msg.type === 'manual') {
       gotGame = true;
+      hostFailed = false;
       wide = !!msg.wide;
       renderSize();
-      if (msg.type === 'game') startReview(msg.game);
-      else showLoader();
+      if (msg.type === 'game') {
+        startReview(msg.game).then((ok) => {
+          hostFailed = ok === false;
+        });
+      } else showLoader();
     }
   });
   $('sizeBtn').addEventListener('click', () => {
@@ -894,6 +902,7 @@ if (embedded) {
       // 끝내 못 받으면 빈 화면으로 두지 않고 직접 붙여넣을 수 있게 한다.
       clearInterval(again);
       gotGame = true;
+      hostFailed = true;
       showLoader('페이지에서 기보를 받지 못했습니다. PGN을 직접 붙여넣어 주세요.');
     } else announce();
   }, 500);

@@ -300,22 +300,33 @@
       const urlRef = gameRef();
       const ref = urlRef || gameRefFromLinks();
       const send = () => {
+        game.pending = false;
         game.recordTried = true;
         if (frame !== target || currentGame !== game) return;
         target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
       };
       if (!ref) return send();
+      // 게임이 끝난 직후에는 사이트 기록이 아직 "진행 중"으로 나올 때가 있다.
+      // 처음 몇 초는 1초마다 다시 물어보고, 그래도 없으면 화면에서 읽은 수로 먼저 보낸다.
+      // 그 뒤에도 한동안 더 물어봐서, 기록이 오면 다시 보낸다(패널이 화면의 수를 못 읽었을 때 그걸로 바꾼다).
       game.pending = true;
-      requestRecord(ref, true).then((rec) => {
-        game.pending = false;
-        if (rec && (urlRef || rec.uci.length === game.sans.length)) {
-          game.uci = rec.uci;
-          game.white = rec.white || game.white;
-          game.black = rec.black || game.black;
-          game.result = rec.result || game.result;
-        }
-        send();
-      });
+      const QUICK = 3;
+      const MAX = 25;
+      const attempt = (n) => {
+        requestRecord(ref, true).then((rec) => {
+          if (frame !== target || currentGame !== game) return;
+          if (rec && (urlRef || rec.uci.length === game.sans.length)) {
+            game.uci = rec.uci;
+            game.white = rec.white || game.white;
+            game.black = rec.black || game.black;
+            game.result = rec.result || game.result;
+            return send();
+          }
+          if (n === QUICK - 1) send();
+          if (n + 1 < MAX) setTimeout(() => attempt(n + 1), n + 1 < QUICK ? 1000 : 3000);
+        });
+      };
+      attempt(0);
     } else if (msg.type === 'close') {
       closePanel();
     } else if (msg.type === 'resize') {
