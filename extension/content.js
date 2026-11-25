@@ -87,14 +87,24 @@
     return out;
   }
 
-  function gameIdFromPath() {
-    const m = location.pathname.match(/^\/game\/(?:(live|daily)\/)?(\d+)/);
-    return m ? { kind: m[1] || null, id: m[2] } : null;
+  // 주소에서 게임 번호를 찾는다: /game/live/123, /game/daily/123, /game/123, /analysis/game/live/123, /live/game/123
+  function gameRef() {
+    const m = location.pathname.match(/(?:^|\/)(?:game\/(?:(live|daily)\/)?(\d+)|(live|daily)\/game\/(\d+))/);
+    return m ? { kind: m[1] || m[3] || null, id: m[2] || m[4] } : null;
   }
 
-  async function fetchRecord() {
-    const ref = gameIdFromPath();
-    if (!ref) return null;
+  // 주소에 번호가 없을 때(/play/online 등): 페이지 안의 게임 링크가 전부 한 게임을 가리키면 그 번호를 쓴다.
+  function gameRefFromLinks() {
+    const found = new Map();
+    for (const a of document.querySelectorAll('a[href*="/game/"]')) {
+      const m = (a.getAttribute('href') || '').match(/\/game\/(live|daily)\/(\d+)/);
+      if (m) found.set(m[2], { kind: m[1], id: m[2] });
+      if (found.size > 1) return null;
+    }
+    return found.size === 1 ? [...found.values()][0] : null;
+  }
+
+  async function fetchRecord(ref) {
     for (const kind of ref.kind ? [ref.kind] : ['live', 'daily']) {
       try {
         const res = await fetch(`/callback/${kind}/game/${ref.id}`, { credentials: 'include' });
@@ -113,16 +123,73 @@
     return null;
   }
 
+  // 받은 기록은 게임 번호별로 기억한다. 끝나지 않은 게임은 RETRY_MS 에 한 번만 다시 물어본다.
+  const RETRY_MS = 30000;
+  const records = new Map(); // 번호 → { at, pending, rec }
+
+  function peekRecord(ref) {
+    return records.get(ref.id)?.rec || null;
+  }
+
+  function requestRecord(ref, force) {
+    let r = records.get(ref.id);
+    if (r?.rec) return Promise.resolve(r.rec);
+    if (r?.pending) return r.pending;
+    if (r && !force && Date.now() - r.at < RETRY_MS) return Promise.resolve(null);
+    if (!r) records.set(ref.id, (r = {}));
+    r.at = Date.now();
+    r.pending = fetchRecord(ref).then((rec) => {
+      r.pending = null;
+      r.at = Date.now();
+      if (rec) {
+        r.rec = rec;
+        schedule(); // 끝난 게임으로 확인됐으니 화면을 다시 살핀다
+      }
+      return rec;
+    });
+    return r.pending;
+  }
+
+  function gameFromRecord(rec, sans) {
+    const seen = readPlayers();
+    return {
+      sans,
+      uci: rec.uci,
+      recordTried: true,
+      result: rec.result,
+      white: rec.white || seen.white,
+      black: rec.black || seen.black,
+      flipped: seen.flipped,
+    };
+  }
+
   // 페이지 상태: 'playing'(대국 중) / 'finished'(끝난 게임) / 'none'(게임 없음)
+  // 화면(수 목록·결과 표시)으로 먼저 판단하고, 화면으로 알 수 없으면 사이트 기록이 "끝났다"고 한 게임만 끝난 것으로 본다.
   let stickyKey = null; // 한 번 끝난 걸 확인한 게임
+  let stickyMoves = 0; // 그때의 수 개수(수가 더 생기면 끝난 게임이 아니다)
   function readState() {
-    const sans = onGamePage() ? readMoves() : [];
-    if (sans.length === 0) return { kind: 'none' };
-    const key = location.pathname + '|' + sans.join(' ');
+    const page = onGamePage();
+    const sans = page ? readMoves() : [];
+    const ref = page ? gameRef() : null;
+    const rec = ref ? peekRecord(ref) : null;
+
+    if (sans.length === 0) {
+      // 수 목록을 못 읽는 화면(구조가 다른 보기 등)이라도 기록이 있으면 그걸로 띄운다.
+      if (rec) return { kind: 'finished', key: 'game|' + ref.id, moves: 0, game: gameFromRecord(rec, []) };
+      if (ref) requestRecord(ref);
+      return { kind: 'none' };
+    }
+
+    const key = ref ? 'game|' + ref.id : location.pathname + '|' + sans.join(' ');
     const result = readResult();
-    const finished = result || document.querySelector(SELECTORS.gameOverModal) || key === stickyKey;
-    if (!finished) return { kind: 'playing' };
-    return { kind: 'finished', key, game: { sans, result, ...readPlayers() } };
+    if (result || document.querySelector(SELECTORS.gameOverModal) || (key === stickyKey && sans.length === stickyMoves)) {
+      const game = rec ? gameFromRecord(rec, sans) : { sans, result, ...readPlayers() };
+      return { kind: 'finished', key, moves: sans.length, game };
+    }
+    // 결과 표시가 안 보이는 화면: 기록이 끝난 게임이고 수 개수까지 같을 때만 끝난 것으로 본다.
+    if (rec && rec.uci.length === sans.length) return { kind: 'finished', key, moves: sans.length, game: gameFromRecord(rec, sans) };
+    if (ref) requestRecord(ref);
+    return { kind: 'playing' };
   }
 
   // ---------- 패널 ----------
@@ -229,18 +296,25 @@
         target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
         return;
       }
-      game.pending = true;
-      fetchRecord().then((rec) => {
-        game.pending = false;
+      // 주소에 번호가 없으면 페이지 안의 링크에서 찾되, 그때는 화면의 수 개수와 맞는 기록만 믿는다.
+      const urlRef = gameRef();
+      const ref = urlRef || gameRefFromLinks();
+      const send = () => {
         game.recordTried = true;
-        if (rec) {
+        if (frame !== target || currentGame !== game) return;
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
+      };
+      if (!ref) return send();
+      game.pending = true;
+      requestRecord(ref, true).then((rec) => {
+        game.pending = false;
+        if (rec && (urlRef || rec.uci.length === game.sans.length)) {
           game.uci = rec.uci;
           game.white = rec.white || game.white;
           game.black = rec.black || game.black;
           game.result = rec.result || game.result;
         }
-        if (frame !== target || currentGame !== game) return;
-        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
+        send();
       });
     } else if (msg.type === 'close') {
       closePanel();
@@ -283,13 +357,28 @@
   api.runtime.onMessage?.addListener((msg) => {
     if (!msg || msg.type !== 'toggle-panel') return;
     if (root) return hidden ? reopenPanel() : closePanel();
-    const state = readState();
-    if (state.kind === 'playing') return;
-    if (state.kind === 'finished') {
+    const open = (state) => {
       stickyKey = state.key;
+      stickyMoves = state.moves;
       dismissedKey = null;
       openPanel(state.game, state.key);
-    } else openPanel(null, MANUAL);
+    };
+    const state = readState();
+    if (state.kind === 'finished') return open(state);
+    // 화면으로는 끝난 게임인지 모를 때: 게임 번호가 있으면 사이트 기록을 바로 물어보고 끝난 게임이면 연다.
+    const ref = gameRef();
+    if (!ref) {
+      if (state.kind === 'none') openPanel(null, MANUAL);
+      return;
+    }
+    requestRecord(ref, true).then((rec) => {
+      if (root) return;
+      const now = readState();
+      if (now.kind === 'finished') open(now);
+      else if (now.kind !== 'none') return; // 화면은 대국 중으로 보인다: 열지 않는다
+      else if (rec) open({ key: 'game|' + ref.id, moves: 0, game: gameFromRecord(rec, []) });
+      else openPanel(null, MANUAL);
+    });
   });
 
   // ---------- 감시 ----------
@@ -306,13 +395,17 @@
     }
 
     if (state.kind === 'none') {
+      // 도구 막대로 직접 연 패널(빈 패널, 또는 이 주소의 게임 기록으로 연 패널)은 그대로 둔다.
+      const ref = gameRef();
+      if (shownKey === MANUAL || (ref && shownKey === 'game|' + ref.id)) return;
       stickyKey = dismissedKey = null;
-      if (shownKey !== MANUAL) removePanel();
+      removePanel();
       removeFab();
       return;
     }
 
     stickyKey = state.key;
+    stickyMoves = state.moves;
     if (state.key === shownKey || state.key === dismissedKey) return;
     openPanel(state.game, state.key);
   }

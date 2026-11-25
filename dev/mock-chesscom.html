@@ -35,6 +35,16 @@
     },
   };
 
+  // 사이트 기록 흉내: window.__record 를 넣어 두면 /callback/... 요청에 그 값을 돌려준다.
+  const realFetch = window.fetch.bind(window);
+  window.__calls = 0;
+  window.fetch = (url, opts) => {
+    if (!String(url).includes('/callback/')) return realFetch(url, opts);
+    window.__calls++;
+    const game = window.__record;
+    return Promise.resolve(new Response(JSON.stringify(game ? { game } : {}), { status: game ? 200 : 404 }));
+  };
+
   const SANS = 'e4 e5 Nf3 Nc6 Bc4 Nd4 Nxe5 Qg5 Nxf7 Qxg2 Rf1 Qxe4+ Be2 Nf3#'.split(' ');
   const list = document.getElementById('list');
   let n = 0;
