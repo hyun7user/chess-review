@@ -165,23 +165,22 @@ export class Board {
       const x1 = a.c + 0.5, y1 = a.r + 0.5, x2 = b.c + 0.5, y2 = b.r + 0.5;
       const len = Math.hypot(x2 - x1, y2 - y1) || 1;
       const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+      // 몸통과 머리를 한 도형으로: 꼬리는 평평하게, 머리는 가는 화살표에서도 너무 작아지지 않게.
       const w = h.width;
-      const head = w * 2.5;
-      const half = w * 1.5;
-      const bx = x2 - ux * head, by = y2 - uy * head;
-      const g = document.createElementNS(SVG_NS, 'g');
-      g.setAttribute('opacity', h.opacity);
-      if (h.cls) g.setAttribute('class', h.cls);
-      const line = document.createElementNS(SVG_NS, 'line');
-      line.setAttribute('x1', x1 + ux * 0.2);
-      line.setAttribute('y1', y1 + uy * 0.2);
-      line.setAttribute('x2', bx);
-      line.setAttribute('y2', by);
-      line.setAttribute('stroke-width', w);
-      const tip = document.createElementNS(SVG_NS, 'polygon');
-      tip.setAttribute('points', `${x2},${y2} ${bx - uy * half},${by + ux * half} ${bx + uy * half},${by - ux * half}`);
-      g.append(line, tip);
-      this.svg.append(g);
+      const head = Math.min(0.22 + w * 1.4, len * 0.6);
+      const half = 0.12 + w * 0.85;
+      const sx = x1 + ux * 0.12, sy = y1 + uy * 0.12; // 꼬리
+      const bx = x2 - ux * head, by = y2 - uy * head; // 머리 밑변
+      const nx = -uy, ny = ux; // 옆 방향
+      const p = (x, y, s) => `${(x + nx * s).toFixed(3)},${(y + ny * s).toFixed(3)}`;
+      const shape = document.createElementNS(SVG_NS, 'polygon');
+      shape.setAttribute('points', [
+        p(sx, sy, w / 2), p(bx, by, w / 2), p(bx, by, half), p(x2, y2, 0),
+        p(bx, by, -half), p(bx, by, -w / 2), p(sx, sy, -w / 2),
+      ].join(' '));
+      shape.setAttribute('opacity', h.opacity);
+      if (h.cls) shape.setAttribute('class', h.cls);
+      this.svg.append(shape);
     }
   }
 

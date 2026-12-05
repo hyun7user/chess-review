@@ -106,11 +106,9 @@ button.ghost:hover { background: #34332f; }
 .cb-sq.light .cb-rank, .cb-sq.light .cb-file { color: var(--sq-dark); }
 .cb-sq.dark .cb-rank, .cb-sq.dark .cb-file { color: var(--sq-light); }
 .cb-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 7; }
-.cb-arrows line { stroke: rgb(64, 140, 235); stroke-linecap: round; }
-.cb-arrows polygon { fill: rgb(64, 140, 235); }
+.cb-arrows polygon { fill: rgb(64, 140, 235); stroke: none; }
 /* 대신 뒀어야 할 수(최선은 버튼) 화살표는 초록 */
-.cb-arrows .best line { stroke: rgb(70, 170, 95); }
-.cb-arrows .best polygon { fill: rgb(70, 170, 95); }
+.cb-arrows polygon.best { fill: rgb(70, 170, 95); }
 .cb-badge {
   position: absolute; min-width: 1.6em; height: 1.6em; padding: 0 0.3em; border-radius: 0.8em;
   display: flex; align-items: center; justify-content: center;
