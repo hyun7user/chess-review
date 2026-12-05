@@ -167,8 +167,8 @@ export class Board {
       const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
       // 몸통과 머리를 한 도형으로: 꼬리는 평평하게, 머리는 가는 화살표에서도 너무 작아지지 않게.
       const w = h.width;
-      const head = Math.min(0.22 + w * 1.4, len * 0.6);
-      const half = 0.12 + w * 0.85;
+      const head = Math.min(0.16 + w * 1.1, len * 0.5);
+      const half = 0.09 + w * 0.65;
       const sx = x1 + ux * 0.36, sy = y1 + uy * 0.36; // 꼬리: 기물을 가리지 않게 칸 가장자리 쪽에서 시작
       const bx = x2 - ux * head, by = y2 - uy * head; // 머리 밑변
       const nx = -uy, ny = ux; // 옆 방향
