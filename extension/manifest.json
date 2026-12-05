@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "체스 복기",
-  "description": "chess.com에서 끝난 게임을 스톡피쉬로 바로 복기합니다. 진행 중인 대국에서는 동작하지 않습니다.",
-  "version": "0.1.0",
+  "description": "chess.com에서 끝난 게임을 스톡피쉬로 바로 복기합니다. chess.com·lichess 게임 링크도 받습니다. 진행 중인 대국에서는 동작하지 않습니다.",
+  "version": "0.2.0",
   "icons": {
     "48": "icons/icon-48.png",
     "96": "icons/icon-96.png",
@@ -20,6 +20,11 @@
   "background": {
     "service_worker": "background.js"
   },
+  "host_permissions": [
+    "https://www.chess.com/*",
+    "https://api.chess.com/*",
+    "https://lichess.org/*"
+  ],
   "content_scripts": [
     {
       "matches": ["https://www.chess.com/*"],

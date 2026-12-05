@@ -4,6 +4,7 @@ import {
 } from './analysis.js';
 import { Engine } from './engine.js';
 import { Board } from './board.js';
+import { parseGameLink, fetchGame, LinkError } from './remote.js';
 
 const params = new URLSearchParams(location.search);
 const embedded = params.has('embed');
@@ -307,6 +308,9 @@ async function startReview(input) {
 
 function showLoader(error) {
   state.runId++;
+  loadRun++; // 가져오던 링크가 있으면 버린다
+  $('analyzeBtn').disabled = false;
+  $('loadStatus').hidden = true;
   if (state.engine) state.engine.terminate();
   state.engine = null;
   state.game = null;
@@ -837,7 +841,59 @@ document.addEventListener('keydown', (e) => {
   if (handleKey(e.key)) e.preventDefault();
 });
 
-$('analyzeBtn').addEventListener('click', () => startReview({ pgn: $('pgn').value }));
+// ---------- 링크로 기보 받기 ----------
+
+const USER_KEY = 'chess-review-chesscom-user';
+try {
+  $('ccUser').value = localStorage.getItem(USER_KEY) || '';
+} catch {
+  // 무시
+}
+
+let loadRun = 0;
+async function loadInput() {
+  const text = $('pgn').value;
+  const link = parseGameLink(text);
+  if (!link) return startReview({ pgn: text });
+
+  const run = ++loadRun;
+  const user = $('ccUser').value.trim();
+  $('analyzeBtn').disabled = true;
+  $('loadError').hidden = true;
+  $('loadStatus').hidden = false;
+  $('loadStatus').textContent = '기보를 가져오는 중…';
+  try {
+    const input = await fetchGame(link, user);
+    if (run !== loadRun) return;
+    if (user && link.site === 'chesscom') {
+      try {
+        localStorage.setItem(USER_KEY, user);
+      } catch {
+        // 무시
+      }
+    }
+    $('userRow').hidden = true;
+    startReview(input); // 분석이 끝날 때까지 기다리지 않는다
+  } catch (err) {
+    if (run !== loadRun) return;
+    if (err instanceof LinkError && err.needUser) {
+      $('userRow').hidden = false;
+      $('ccUser').focus();
+    }
+    $('loadError').hidden = false;
+    $('loadError').textContent = err.message || String(err);
+  } finally {
+    if (run === loadRun) {
+      $('analyzeBtn').disabled = false;
+      $('loadStatus').hidden = true;
+    }
+  }
+}
+
+$('analyzeBtn').addEventListener('click', loadInput);
+$('ccUser').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') loadInput();
+});
 $('sampleBtn').addEventListener('click', () => {
   $('pgn').value = SAMPLE_PGN;
 });

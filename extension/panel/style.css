@@ -54,6 +54,13 @@ button.ghost:hover { background: #34332f; }
 }
 .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .error { color: var(--c-blunder); margin: 8px 0 0; }
+#loader .user-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+#loader .user-row label { margin: 0; white-space: nowrap; }
+#loader .user-row input {
+  flex: 1; min-width: 0; background: #1b1a18; color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit;
+}
+#loadStatus { margin: 8px 0 0; }
 
 /* 대국자 */
 .players { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }

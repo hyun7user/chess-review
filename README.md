@@ -2,7 +2,8 @@
 
 chess.com에서 게임이 끝나면 바로 옆에 패널을 띄워 Stockfish로 복기해 주는 브라우저 확장.
 수마다 승률 변화를 보고 부정확 / 실수 / 블런더를 표시하고, 대신 뒀어야 할 수와 이어지는 수순을 보여 준다.
-Chrome·Edge·Whale·Brave와 맥 Safari에서 쓸 수 있다. 분석은 전부 브라우저 안에서 돌고, 어디로도 데이터를 보내지 않는다.
+chess.com·lichess의 끝난 게임 링크를 붙여넣어 복기할 수도 있다.
+Chrome·Edge·Whale·Brave와 맥 Safari에서 쓸 수 있다. 분석은 전부 브라우저 안에서 돌고, 기보를 받아 올 때 말고는 어디에도 요청하지 않는다.
 
 *A browser extension that opens a Stockfish review panel next to a finished chess.com game: per-move win-chance drops, inaccuracy / mistake / blunder marks, best lines you can play through. Runs fully in the browser. Finished games only.*
 
@@ -44,7 +45,11 @@ open ~/Applications/ChessReview.app
 - `닫기`를 누르면 오른쪽 가장자리 위쪽의 `복기` 탭으로 줄어든다. 패널은 숨겨질 뿐이라 다시 열면 보던 자리와 분석 결과가 그대로다.
 - 계산한 것은 기억한다. 한 번 본 포지션의 엔진 추천은 다시 계산하지 않고, 끝난 전체 분석은 게임별로 저장해(최근 30판) 같은 게임을 다시 열면 바로 보여 준다.
 - 기보는 chess.com이 주는 게임 기록(`/callback/live|daily/game/번호`)에서 받고, 번호가 없는 봇 대국 등은 화면의 수 목록을 읽는다.
-- 도구 막대 아이콘을 누르면 패널이 열리고 닫힌다. 끝난 게임이 없는 chess.com 페이지에서는 PGN을 직접 붙여넣는 화면으로 열린다. 대국 중에는 열리지 않는다.
+- 도구 막대 아이콘을 누르면 패널이 열리고 닫힌다. 끝난 게임이 없는 chess.com 페이지에서는 기보 입력 화면으로 열린다. 대국 중에는 열리지 않는다.
+- **링크로 복기**: chess.com 밖의 아무 탭에서 도구 막대 아이콘을 누르면 분석기가 새 탭으로 열린다. 입력 칸에 끝난 게임의 링크나 PGN을 붙여넣고 `분석 시작`을 누른다.
+  - lichess: `lichess.org/AbCd1234`(대국자용 12자 주소, `/black` 붙은 주소도 됨), 대회 중계·스터디의 한 판 링크.
+  - chess.com: `chess.com/game/live/번호`, `/game/daily/번호`, 분석 화면 주소. 번호로 바로 못 받으면 그 게임을 둔 사람의 chess.com 이름을 묻고, 공식 공개 API의 월별 기록에서 찾는다(이름은 기억됨). 공개 기록은 게임이 끝나고 올라오기까지 시간이 걸릴 수 있다.
+  - 끝나지 않은 게임은 받지 않는다.
 - 판에서 기물을 직접 옮길 수 있다(끌어다 놓기, 또는 기물 → 칸 차례로 누르기). 본 기보와 다른 수를 두면 변화수로 갈라지고, 그 포지션을 엔진이 바로 평가한다. 승격은 퀸으로 한다.
 - `엔진 추천`에 지금 포지션의 좋은 수순 3줄이 뜬다. 누르면 그 수순이 변화수로 이어지고 → 키로 따라갈 수 있다. `본 기보로`를 누르면 변화수를 지우고 돌아간다.
 - `넓게 / 좁게`로 패널 너비를 두 단계로 바꾼다(기억됨). `소리 켬 / 끔`으로 기물 놓는 소리를 끈다.
@@ -72,6 +77,7 @@ open ~/Applications/ChessReview.app
 | `extension/content.js` | chess.com 페이지에서 게임 종료를 감지하고 기보를 받는다. 사이트에 기대는 코드는 전부 여기 |
 | `extension/panel/` | 분석 화면. 확장 없이 일반 웹페이지로도 열린다 |
 | `extension/panel/analysis.js` | 기보 파싱, 승률 변환, 수 판정, 2단계 분석 |
+| `extension/panel/remote.js` | 게임 링크 해석, lichess·chess.com에서 끝난 게임 기보 받기 |
 | `safari/` | `safari-web-extension-converter` 가 만든 Xcode 프로젝트 |
 | `dev/mock-chesscom.html` | chess.com 수 목록을 흉내 낸 시험용 페이지 |
 

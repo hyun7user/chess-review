@@ -19,12 +19,17 @@
   </header>
 
   <section id="loader" class="card" hidden>
-    <label for="pgn">PGN을 붙여넣거나, 수를 띄어쓰기로 적어 주세요.</label>
-    <textarea id="pgn" rows="9" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 …"></textarea>
+    <label for="pgn">끝난 게임의 링크(chess.com·lichess)나 PGN을 붙여넣어 주세요.</label>
+    <textarea id="pgn" rows="9" spellcheck="false" placeholder="https://www.chess.com/game/live/123456789&#10;https://lichess.org/AbCd1234&#10;또는 1. e4 e5 2. Nf3 Nc6 …"></textarea>
+    <div id="userRow" class="user-row" hidden>
+      <label for="ccUser">chess.com 이름</label>
+      <input id="ccUser" type="text" autocomplete="off" spellcheck="false" placeholder="이 게임을 둔 사람">
+    </div>
     <div class="row">
       <button id="analyzeBtn" class="primary">분석 시작</button>
       <button id="sampleBtn" class="ghost">예시 게임 넣기</button>
     </div>
+    <p id="loadStatus" class="dim" hidden></p>
     <p id="loadError" class="error" hidden></p>
   </section>
 
