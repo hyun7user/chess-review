@@ -262,7 +262,7 @@ async function startReview(input) {
   $('loader').hidden = true;
   $('review').hidden = false;
   $('newGameBtn').hidden = false;
-  $('backBtn').hidden = true;
+  setOverGame(false);
   $('loadError').hidden = true;
   $('whiteName').textContent = game.white;
   $('blackName').textContent = game.black;
@@ -322,25 +322,32 @@ function showLoader(error) {
   $('review').hidden = true;
   $('loader').hidden = false;
   $('newGameBtn').hidden = true;
-  $('backBtn').hidden = true;
+  setOverGame(false);
   $('loadError').hidden = !error;
   $('loadError').textContent = error || '';
 }
 
 // 다른 기보 입력: 보던 복기(분석·엔진)는 그대로 두고 입력 화면만 위에 띄운다.
-// 새 기보를 실제로 읽어 복기를 시작할 때까지 지금 기보는 남아 있고, "보던 기보로"로 돌아갈 수 있다.
+// 새 기보를 실제로 읽어 복기를 시작할 때까지 지금 기보는 남아 있고, 닫기(또는 Esc)로 돌아간다.
+let overGame = false;
+function setOverGame(value) {
+  overGame = value;
+  // 따로 연 탭에는 원래 닫기가 없다. 입력 화면이 복기 위에 떠 있을 때만 보인다.
+  $('closeBtn').hidden = !(embedded || value);
+}
+
 function openLoaderOver() {
   if (!state.game) return showLoader();
   $('review').hidden = true;
   $('loader').hidden = false;
   $('newGameBtn').hidden = true;
-  $('backBtn').hidden = false;
+  setOverGame(true);
   $('loadError').hidden = true;
   $('pgn').focus();
 }
 
 function backToReview() {
-  if (!state.game) return;
+  if (!state.game || !overGame) return;
   loadRun++; // 가져오던 링크는 버린다
   $('analyzeBtn').disabled = false;
   $('loadStatus').hidden = true;
@@ -348,7 +355,7 @@ function backToReview() {
   $('loader').hidden = true;
   $('review').hidden = false;
   $('newGameBtn').hidden = false;
-  $('backBtn').hidden = true;
+  setOverGame(false);
   boardKey = '';
   render();
 }
@@ -924,7 +931,7 @@ function handleKey(key) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('backBtn').hidden) {
+  if (e.key === 'Escape' && overGame) {
     e.preventDefault();
     return backToReview();
   }
@@ -991,7 +998,8 @@ $('sampleBtn').addEventListener('click', () => {
   $('pgn').value = SAMPLE_PGN;
 });
 $('newGameBtn').addEventListener('click', openLoaderOver);
-$('backBtn').addEventListener('click', backToReview);
+// 닫기: 복기 위에 입력 화면이 떠 있으면 보던 기보로 돌아가고, 아니면 패널을 닫는다.
+$('closeBtn').addEventListener('click', () => (overGame ? backToReview() : toHost({ type: 'close' })));
 
 // ---------- 어디서 열렸는지에 따라 기보 받기 ----------
 
@@ -1037,7 +1045,6 @@ if (embedded) {
     toHost({ type: 'resize', wide });
   });
   // 닫기는 패널을 숨길 뿐이다. 분석 결과와 보던 자리를 그대로 두었다가 다시 열면 이어서 보여 준다.
-  $('closeBtn').addEventListener('click', () => toHost({ type: 'close' }));
   // 부모가 아직 듣고 있지 않을 수 있으니 기보를 받을 때까지 "준비됨"을 몇 번 되풀이한다.
   const announce = () => {
     for (const origin of HOST_ORIGINS) {
