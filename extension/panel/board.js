@@ -156,7 +156,7 @@ export class Board {
 
   _drawArrows() {
     const { arrow = null, flipped = false } = this.opts;
-    const list = arrow ? [{ ...arrow, width: 0.17, opacity: 0.9 }] : this.hints || [];
+    const list = arrow ? [{ ...arrow, width: 0.17, opacity: 0.9, cls: 'best' }] : this.hints || [];
     this.svg.replaceChildren();
     // 굵은(더 좋은) 화살표가 위에 오도록 거꾸로 그린다.
     for (const h of list.slice().reverse()) {
@@ -171,6 +171,7 @@ export class Board {
       const bx = x2 - ux * head, by = y2 - uy * head;
       const g = document.createElementNS(SVG_NS, 'g');
       g.setAttribute('opacity', h.opacity);
+      if (h.cls) g.setAttribute('class', h.cls);
       const line = document.createElementNS(SVG_NS, 'line');
       line.setAttribute('x1', x1 + ux * 0.2);
       line.setAttribute('y1', y1 + uy * 0.2);
