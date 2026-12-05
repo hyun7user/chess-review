@@ -133,28 +133,7 @@ export class Board {
       setTimeout(() => sq.classList.remove('lift'), 200);
     }
 
-    this.svg.replaceChildren();
-    if (arrow) {
-      const a = this._xy(arrow.from, flipped);
-      const b = this._xy(arrow.to, flipped);
-      const x1 = a.c + 0.5, y1 = a.r + 0.5, x2 = b.c + 0.5, y2 = b.r + 0.5;
-      const len = Math.hypot(x2 - x1, y2 - y1) || 1;
-      const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
-      const head = 0.42;
-      const bx = x2 - ux * head, by = y2 - uy * head;
-      const line = document.createElementNS(SVG_NS, 'line');
-      line.setAttribute('x1', x1 + ux * 0.2);
-      line.setAttribute('y1', y1 + uy * 0.2);
-      line.setAttribute('x2', bx);
-      line.setAttribute('y2', by);
-      const tip = document.createElementNS(SVG_NS, 'polygon');
-      const w = 0.26;
-      tip.setAttribute(
-        'points',
-        `${x2},${y2} ${bx - uy * w},${by + ux * w} ${bx + uy * w},${by - ux * w}`,
-      );
-      this.svg.append(line, tip);
-    }
+    this._drawArrows();
 
     if (badge && badge.text) {
       const p = this._xy(badge.square, flipped);
@@ -165,6 +144,43 @@ export class Board {
       this.badge.style.top = `calc(${p.r * 12.5}% - 0.35em)`;
     } else {
       this.badge.hidden = true;
+    }
+  }
+
+  // 판은 그대로 두고 덧그리는 화살표만 바꾼다(엔진 추천처럼 자주 바뀌는 것).
+  // hints: [{ from, to, width, opacity }]  앞의 것이 위에 그려진다.
+  setHints(hints) {
+    this.hints = hints || [];
+    if (this.opts) this._drawArrows();
+  }
+
+  _drawArrows() {
+    const { arrow = null, flipped = false } = this.opts;
+    const list = arrow ? [{ ...arrow, width: 0.17, opacity: 0.9 }] : this.hints || [];
+    this.svg.replaceChildren();
+    // 굵은(더 좋은) 화살표가 위에 오도록 거꾸로 그린다.
+    for (const h of list.slice().reverse()) {
+      const a = this._xy(h.from, flipped);
+      const b = this._xy(h.to, flipped);
+      const x1 = a.c + 0.5, y1 = a.r + 0.5, x2 = b.c + 0.5, y2 = b.r + 0.5;
+      const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+      const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+      const w = h.width;
+      const head = w * 2.5;
+      const half = w * 1.5;
+      const bx = x2 - ux * head, by = y2 - uy * head;
+      const g = document.createElementNS(SVG_NS, 'g');
+      g.setAttribute('opacity', h.opacity);
+      const line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('x1', x1 + ux * 0.2);
+      line.setAttribute('y1', y1 + uy * 0.2);
+      line.setAttribute('x2', bx);
+      line.setAttribute('y2', by);
+      line.setAttribute('stroke-width', w);
+      const tip = document.createElementNS(SVG_NS, 'polygon');
+      tip.setAttribute('points', `${x2},${y2} ${bx - uy * half},${by + ux * half} ${bx + uy * half},${by - ux * half}`);
+      g.append(line, tip);
+      this.svg.append(g);
     }
   }
 

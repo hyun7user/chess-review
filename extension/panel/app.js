@@ -343,6 +343,7 @@ function scheduleRender() {
 function render() {
   if (!state.game) return;
   liveSet(curFen());
+  renderHints();
   renderBoard();
   renderDetail();
   renderLines();
@@ -365,6 +366,50 @@ function currentBest() {
   const ev = i >= 0 ? state.evals[i] : null;
   if (!ev || !ev.bestmove) return null;
   return { from: ev.bestmove.slice(0, 2), to: ev.bestmove.slice(2, 4) };
+}
+
+// 엔진 추천 수를 판에 화살표로: 1순위가 가장 굵고 진하다.
+const HINT_STYLE = [
+  { width: 0.2, opacity: 0.9 },
+  { width: 0.13, opacity: 0.7 },
+  { width: 0.08, opacity: 0.55 },
+];
+let arrowsOn = true;
+try {
+  arrowsOn = localStorage.getItem('chess-review-arrows') !== 'off';
+} catch {
+  // 켠 채로 둔다
+}
+let hintsKey = '';
+function renderHints() {
+  const fen = curFen();
+  const hints = [];
+  if (arrowsOn && !(state.showBest && currentBest()) && live.fen === fen) {
+    live.lines.forEach((line, k) => {
+      const uci = line && line.pv[0];
+      if (uci && k < HINT_STYLE.length) hints.push({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...HINT_STYLE[k] });
+    });
+  }
+  const key = fen + '|' + hints.map((h) => h.from + h.to).join(' ');
+  if (key === hintsKey) return;
+  hintsKey = key;
+  board.setHints(hints);
+}
+
+function toggleArrows() {
+  arrowsOn = !arrowsOn;
+  try {
+    localStorage.setItem('chess-review-arrows', arrowsOn ? 'on' : 'off');
+  } catch {
+    // 무시
+  }
+  linesKey = '';
+  render();
+}
+
+function flipBoard() {
+  state.flipped = !state.flipped;
+  render();
 }
 
 let boardKey = '';
@@ -532,7 +577,14 @@ function renderLines() {
 
   box.replaceChildren();
   const head = el('div', 'lines-head');
-  head.append(el('span', '', '엔진 추천 · 누르면 이어 둠'), el('span', '', depth ? '깊이 ' + depth : ''));
+  const right = el('span', 'lines-tools');
+  const arrowBtn = el('button', 'tiny' + (arrowsOn ? ' on' : ''), '화살표');
+  arrowBtn.type = 'button';
+  arrowBtn.title = '추천 수를 판에 화살표로 보기 (A)';
+  arrowBtn.setAttribute('aria-pressed', String(arrowsOn));
+  arrowBtn.addEventListener('click', toggleArrows);
+  right.append(el('span', '', depth ? '깊이 ' + depth : ''), arrowBtn);
+  head.append(el('span', '', '엔진 추천 · 누르면 이어 둠'), right);
   box.append(head);
 
   if (live.error) {
@@ -813,10 +865,7 @@ $('nextBtn').addEventListener('click', () => step(1));
 $('lastBtn').addEventListener('click', () => goTo(state.game.moves.length));
 $('prevBadBtn').addEventListener('click', () => jumpBad(-1));
 $('nextBadBtn').addEventListener('click', () => jumpBad(1));
-$('flipBtn').addEventListener('click', () => {
-  state.flipped = !state.flipped;
-  render();
-});
+$('flipBtn').addEventListener('click', flipBoard);
 
 $('graph').addEventListener('click', (e) => {
   const rect = $('graph').getBoundingClientRect();
@@ -831,12 +880,14 @@ function handleKey(key) {
   else if (key === 'ArrowRight') step(1);
   else if (key === 'ArrowUp' || key === 'Home') goTo(0);
   else if (key === 'ArrowDown' || key === 'End') goTo(state.game.moves.length);
+  else if (key === 'f' || key === 'F') flipBoard();
+  else if (key === 'a' || key === 'A') toggleArrows();
   else return false;
   return true;
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLTextAreaElement) return;
+  if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (handleKey(e.key)) e.preventDefault();
 });
