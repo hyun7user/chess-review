@@ -235,7 +235,9 @@ async function startReview(input) {
   try {
     game = buildGame(input);
   } catch (err) {
-    showLoader(err.message || '기보를 읽지 못했습니다.');
+    // 보던 기보가 있으면 지우지 않고, 입력 화면에 오류만 띄운다.
+    if (state.game) showLoadError(err.message || '기보를 읽지 못했습니다.');
+    else showLoader(err.message || '기보를 읽지 못했습니다.');
     return false;
   }
 
@@ -260,6 +262,8 @@ async function startReview(input) {
   $('loader').hidden = true;
   $('review').hidden = false;
   $('newGameBtn').hidden = false;
+  $('backBtn').hidden = true;
+  $('loadError').hidden = true;
   $('whiteName').textContent = game.white;
   $('blackName').textContent = game.black;
   $('result').textContent = game.result.replace('1/2-1/2', '½-½');
@@ -318,8 +322,41 @@ function showLoader(error) {
   $('review').hidden = true;
   $('loader').hidden = false;
   $('newGameBtn').hidden = true;
+  $('backBtn').hidden = true;
   $('loadError').hidden = !error;
   $('loadError').textContent = error || '';
+}
+
+// 다른 기보 입력: 보던 복기(분석·엔진)는 그대로 두고 입력 화면만 위에 띄운다.
+// 새 기보를 실제로 읽어 복기를 시작할 때까지 지금 기보는 남아 있고, "보던 기보로"로 돌아갈 수 있다.
+function openLoaderOver() {
+  if (!state.game) return showLoader();
+  $('review').hidden = true;
+  $('loader').hidden = false;
+  $('newGameBtn').hidden = true;
+  $('backBtn').hidden = false;
+  $('loadError').hidden = true;
+  $('pgn').focus();
+}
+
+function backToReview() {
+  if (!state.game) return;
+  loadRun++; // 가져오던 링크는 버린다
+  $('analyzeBtn').disabled = false;
+  $('loadStatus').hidden = true;
+  $('loadError').hidden = true;
+  $('loader').hidden = true;
+  $('review').hidden = false;
+  $('newGameBtn').hidden = false;
+  $('backBtn').hidden = true;
+  boardKey = '';
+  render();
+}
+
+function showLoadError(message) {
+  $('loader').hidden = false;
+  $('loadError').hidden = false;
+  $('loadError').textContent = message;
 }
 
 function setProgress(text, ratio) {
@@ -887,6 +924,10 @@ function handleKey(key) {
 }
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('backBtn').hidden) {
+    e.preventDefault();
+    return backToReview();
+  }
   if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (handleKey(e.key)) e.preventDefault();
@@ -909,6 +950,7 @@ async function loadInput() {
 
   const run = ++loadRun;
   const user = $('ccUser').value.trim();
+  if (link.site !== 'chesscom') $('userRow').hidden = true;
   $('analyzeBtn').disabled = true;
   $('loadError').hidden = true;
   $('loadStatus').hidden = false;
@@ -948,7 +990,8 @@ $('ccUser').addEventListener('keydown', (e) => {
 $('sampleBtn').addEventListener('click', () => {
   $('pgn').value = SAMPLE_PGN;
 });
-$('newGameBtn').addEventListener('click', () => showLoader());
+$('newGameBtn').addEventListener('click', openLoaderOver);
+$('backBtn').addEventListener('click', backToReview);
 
 // ---------- 어디서 열렸는지에 따라 기보 받기 ----------
 
