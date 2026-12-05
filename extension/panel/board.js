@@ -169,7 +169,7 @@ export class Board {
       const w = h.width;
       const head = Math.min(0.22 + w * 1.4, len * 0.6);
       const half = 0.12 + w * 0.85;
-      const sx = x1 + ux * 0.12, sy = y1 + uy * 0.12; // 꼬리
+      const sx = x1 + ux * 0.36, sy = y1 + uy * 0.36; // 꼬리: 기물을 가리지 않게 칸 가장자리 쪽에서 시작
       const bx = x2 - ux * head, by = y2 - uy * head; // 머리 밑변
       const nx = -uy, ny = ux; // 옆 방향
       const p = (x, y, s) => `${(x + nx * s).toFixed(3)},${(y + ny * s).toFixed(3)}`;
