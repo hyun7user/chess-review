@@ -181,6 +181,148 @@ async function fromChesscom(link, user) {
   return chesscomArchive(link, user);
 }
 
+// ---------- 최근 끝난 게임 목록 ----------
+
+const FINISHED_RESULTS = new Set(['1-0', '0-1', '1/2-1/2']);
+
+// 기보의 Result 헤더가 실제로 끝난 결과이고 표준 체스일 때만 그 결과를 돌려준다.
+function finishedResult(pgn) {
+  if (!pgn) return '';
+  const result = headerOf(pgn, 'Result');
+  if (!FINISHED_RESULTS.has(result)) return '';
+  const variant = headerOf(pgn, 'Variant');
+  if (variant && !/^(standard|from position)$/i.test(variant)) return '';
+  return result;
+}
+
+// 기보에서 오프닝 이름을 찾는다. Opening 헤더가 없으면 chess.com의 ECOUrl 마지막 경로를 쓴다.
+function openingOf(pgn) {
+  const name = headerOf(pgn, 'Opening');
+  if (name) return name;
+  const eco = headerOf(pgn, 'ECOUrl');
+  if (!eco) return '';
+  try {
+    const seg = new URL(eco).pathname.split('/').filter(Boolean).pop();
+    return seg ? decodeURIComponent(seg).replace(/-/g, ' ') : '';
+  } catch {
+    return '';
+  }
+}
+
+async function recentChesscom(user, max) {
+  const list = await getText(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games/archives`);
+  if (list.status === 404) throw new LinkError(`chess.com에 "${user}" 사용자가 없습니다.`);
+  if (!list.text) {
+    throw new LinkError('chess.com 공개 기록을 받지 못했습니다. 인터넷 연결을 확인해 주세요.');
+  }
+  let months;
+  try {
+    months = JSON.parse(list.text).archives;
+  } catch {
+    months = null;
+  }
+  if (!Array.isArray(months)) {
+    throw new LinkError('chess.com 공개 기록을 받지 못했습니다. 잠시 뒤에 다시 해 주세요.');
+  }
+
+  const out = [];
+  // archives는 오래된 달부터 정렬되어 있으므로 최근 3개월을 최신 순으로 본다.
+  for (const month of months.slice(-3).reverse()) {
+    if (out.length >= max) break;
+    const res = await getText(month);
+    if (!res.text) continue;
+    let games;
+    try {
+      games = JSON.parse(res.text).games;
+    } catch {
+      games = null;
+    }
+    if (!Array.isArray(games)) continue;
+
+    for (const g of games) {
+      if (g.rules && g.rules !== 'chess') continue;
+      const result = finishedResult(g.pgn);
+      if (!result) continue;
+      const idMatch = String(g.url || '').match(/\/(\d+)(?:\/)?$/);
+      out.push({
+        site: 'chesscom',
+        id: String(idMatch ? idMatch[1] : g.uuid || ''),
+        url: g.url,
+        white: g.white?.username || '백',
+        black: g.black?.username || '흑',
+        whiteRating: g.white?.rating || null,
+        blackRating: g.black?.rating || null,
+        result,
+        timeClass: g.time_class || '',
+        endTime: (g.end_time || 0) * 1000,
+        userSide: sameName(g.black?.username, user) ? 'b' : 'w',
+        pgn: g.pgn,
+        opening: openingOf(g.pgn),
+      });
+    }
+  }
+
+  return out.sort((a, b) => b.endTime - a.endTime).slice(0, max);
+}
+
+async function recentLichess(user, max) {
+  const url = `https://lichess.org/api/games/user/${encodeURIComponent(user)}` +
+    `?max=${max}&pgnInJson=true&opening=true&perfType=bullet,blitz,rapid,classical,correspondence&ongoing=false`;
+  const { status, text } = await getText(url, 'application/x-ndjson');
+  if (status === 404) throw new LinkError(`lichess에 "${user}" 사용자가 없습니다.`);
+  if (status === 429) throw new LinkError('lichess가 잠시 요청을 막았습니다. 1분쯤 뒤에 다시 해 주세요.');
+  if (status === 0) throw new LinkError('lichess에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.');
+  if (status !== 200) throw new LinkError('lichess에서 최근 게임을 받지 못했습니다. 잠시 뒤에 다시 해 주세요.');
+  if (!text) return [];
+
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    const raw = line.trim();
+    if (!raw) continue;
+    let g;
+    try {
+      g = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (!g || typeof g !== 'object') continue;
+    if (g.status === 'started' || g.status === 'created' || g.status === 'aborted') continue;
+    const pgnResult = finishedResult(g.pgn);
+    if (!pgnResult) continue;
+    const result = g.winner === 'white' ? '1-0' : g.winner === 'black' ? '0-1' : '1/2-1/2';
+    const whiteName = g.players?.white?.user?.name ||
+      (g.players?.white?.aiLevel ? `Stockfish Lv.${g.players.white.aiLevel}` : '백');
+    const blackName = g.players?.black?.user?.name ||
+      (g.players?.black?.aiLevel ? `Stockfish Lv.${g.players.black.aiLevel}` : '흑');
+    out.push({
+      site: 'lichess',
+      id: g.id,
+      url: `https://lichess.org/${g.id}`,
+      white: whiteName,
+      black: blackName,
+      whiteRating: g.players?.white?.rating || null,
+      blackRating: g.players?.black?.rating || null,
+      result,
+      timeClass: g.speed || g.perf || '',
+      endTime: g.lastMoveAt || g.createdAt || 0,
+      userSide: sameName(g.players?.black?.user?.name, user) ? 'b' : 'w',
+      pgn: g.pgn,
+      opening: g.opening?.name || '',
+    });
+  }
+  return out.sort((a, b) => b.endTime - a.endTime).slice(0, max);
+}
+
+// 사이트의 최근 끝난 표준 체스 게임을 최신 순으로 받는다.
+export async function fetchRecentGames(site, username, limit = 10) {
+  const user = String(username ?? '').trim();
+  if (!user) throw new LinkError('사용자 이름을 입력해 주세요.');
+  const max = Math.max(1, Math.floor(Number(limit)) || 10);
+  if (site === 'chesscom') return recentChesscom(user, max);
+  if (site === 'lichess') return recentLichess(user, max);
+  throw new LinkError('지원하지 않는 사이트입니다.');
+}
+
 // 링크에서 buildGame 에 넣을 입력을 만든다. user 는 chess.com 이름(없어도 된다).
 export async function fetchGame(link, user) {
   if (link.bad) {

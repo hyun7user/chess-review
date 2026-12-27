@@ -44,14 +44,14 @@
     }
   }
 
-  function playSample(c, buf, capture) {
+  function playSample(c, buf, { rate = 1, gain = 0.8, delay = 0 } = {}) {
     const src = c.createBufferSource();
     src.buffer = buf;
-    if (capture) src.playbackRate.value = 1.15;
+    src.playbackRate.value = rate;
     const g = c.createGain();
-    g.gain.value = capture ? 1.0 : 0.8;
+    g.gain.value = gain;
     src.connect(g).connect(c.destination);
-    src.start();
+    src.start(c.currentTime + delay);
   }
 
   // 나무 기물이 나무 판에 닿는 소리.
@@ -134,6 +134,98 @@
     else knock(c, t, 1, 0.9);
   }
 
+  // 한 음을 부드럽게 울린다. endFreq 를 주면 그쪽으로 미끄러진다.
+  function tone(c, { freq, endFreq = 0, type = 'sine', at = 0, dur = 0.15, gain = 0.08, attack = 0.006 }) {
+    const t = c.currentTime + at;
+    const osc = c.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g).connect(out(c));
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+  }
+
+  // 기물 놓기 소리를 delay 뒤에 낸다. soft 는 성(castling)처럼 살짝 여리게 칠 때.
+  function moveSound(c, { at = 0, capture = false, soft = false } = {}) {
+    if (samples.move) {
+      playSample(c, samples.move, {
+        rate: capture ? 1.15 : 1,
+        gain: capture ? 1.0 : soft ? 0.5 : 0.8,
+        delay: at,
+      });
+    } else {
+      const t = c.currentTime + 0.005 + at;
+      if (capture) knock(c, t, 1.15, 1.0);
+      else knock(c, t, soft ? 0.95 : 1, soft ? 0.55 : 0.9);
+    }
+  }
+
+  function playEffect(c, kind) {
+    switch (kind) {
+      case 'move':
+        moveSound(c);
+        break;
+      case 'capture':
+        moveSound(c, { capture: true });
+        break;
+      case 'castle':
+        // 킹과 룩이 차례로 내려앉는 느낌으로 65ms 간격의 여린 두 번.
+        moveSound(c, { at: 0, soft: true });
+        moveSound(c, { at: 0.065, soft: true });
+        break;
+      case 'check':
+        // 놓는 소리 뒤에 짧고 은은한 금속성 울림(880→660Hz).
+        moveSound(c);
+        tone(c, { freq: 880, endFreq: 660, type: 'triangle', at: 0.01, dur: 0.09, gain: 0.085, attack: 0.004 });
+        tone(c, { freq: 1320, endFreq: 990, type: 'sine', at: 0.01, dur: 0.07, gain: 0.025, attack: 0.004 });
+        break;
+      case 'promote':
+        // 놓는 소리 뒤에 523Hz → 784Hz 로 올라가는 두 음 차임.
+        moveSound(c);
+        tone(c, { freq: 523.25, type: 'triangle', at: 0.05, dur: 0.12, gain: 0.07 });
+        tone(c, { freq: 783.99, type: 'triangle', at: 0.14, dur: 0.16, gain: 0.075 });
+        break;
+      case 'brilliant':
+        // C6-E6-G6 아르페지오. 짧고 수수하게 빛나는 느낌.
+        moveSound(c);
+        [1046.5, 1318.51, 1567.98].forEach((freq, i) => {
+          tone(c, {
+            freq,
+            type: i === 1 ? 'triangle' : 'sine',
+            at: 0.03 + i * 0.045,
+            dur: 0.11,
+            gain: 0.05,
+            attack: 0.004,
+          });
+        });
+        break;
+      case 'correct':
+        // 되짚기 정답용 따뜻한 두 음 확인음.
+        tone(c, { freq: 587.33, type: 'triangle', at: 0, dur: 0.14, gain: 0.06 });
+        tone(c, { freq: 783.99, type: 'triangle', at: 0.1, dur: 0.2, gain: 0.065 });
+        break;
+      case 'wrong':
+        // 되짚기 오답용 낮고 둔탁한 두 번의 "툭".
+        tone(c, { freq: 150, endFreq: 75, type: 'sine', at: 0, dur: 0.14, gain: 0.14, attack: 0.008 });
+        tone(c, { freq: 130, endFreq: 65, type: 'sine', at: 0.11, dur: 0.15, gain: 0.12, attack: 0.008 });
+        break;
+      case 'end':
+        // 마무리용 은은한 화음.
+        [261.63, 523.25, 659.25, 783.99].forEach((freq, i) => {
+          tone(c, { freq, type: 'sine', at: i * 0.01, dur: 0.9 - i * 0.04, gain: 0.045, attack: 0.02 });
+        });
+        break;
+      default:
+        moveSound(c);
+        break;
+    }
+  }
+
   // 사용자가 누르는 순간에 부른다. Safari 는 그 순간에 resume 과 함께 소리(무음이라도)를 실제로 시작해야
   // 이후 재생을 허용한다.
   function unlock() {
@@ -165,10 +257,11 @@
     ready() {
       return !!ctx && ctx.state === 'running';
     },
-    play(capture) {
+    play(kind) {
       if (!ctx || ctx.state !== 'running') return false;
-      if (samples.move) playSample(ctx, samples.move, !!capture);
-      else thock(ctx, !!capture);
+      // 예전 boolean 호출(play(true)=잡기)도 그대로 받는다.
+      const name = typeof kind === 'string' ? kind : kind ? 'capture' : 'move';
+      playEffect(ctx, name);
       return true;
     },
   };
