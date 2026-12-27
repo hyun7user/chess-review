@@ -3,15 +3,15 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(400px, 100vw);
+  width: min(420px, 100vw);
   z-index: 2147483000;
-  background: #1f1e1b;
-  border-left: 1px solid #3b3a36;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+  background: #171614;
+  border-left: 1px solid #34322d;
+  box-shadow: -10px 0 32px rgba(0, 0, 0, 0.45);
 }
 
 #chess-review-root.wide {
-  width: min(980px, 100vw);
+  width: min(1020px, 100vw);
 }
 
 #chess-review-root iframe {
@@ -30,8 +30,8 @@
   padding: 14px 9px;
   border: 0;
   border-radius: 10px 0 0 10px;
-  background: #7fb069;
-  color: #15210f;
+  background: #81b64c;
+  color: #101a07;
   font: 700 14px/1 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
   writing-mode: vertical-rl;
   letter-spacing: 0.15em;
@@ -40,6 +40,6 @@
 }
 
 #chess-review-fab:hover {
-  background: #8fbf79;
+  background: #93cf58;
   padding-right: 13px;
 }

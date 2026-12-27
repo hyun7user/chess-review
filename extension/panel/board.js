@@ -5,6 +5,13 @@ import { PIECES } from './pieces.js';
 
 const FILES = 'abcdefgh';
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const MARK_COLORS = ['green', 'red', 'blue', 'yellow'];
+const USER_ARROW_FILL = {
+  green: '#2e9e4f',
+  red: '#d94a4a',
+  blue: '#3d7ee8',
+  yellow: '#e5b93c',
+};
 
 export class Board {
   constructor(el) {
@@ -27,14 +34,28 @@ export class Board {
     this.targets = [];
     this.drag = null;
     this.pending = null;
+    this.checkSquare = null;
+    this.hintSquare = null;
+    this.threat = null;
+    this.userMarks = new Map();
+    this.userArrows = [];
+    this._lastFen = null;
+    this.rightDrag = null;
+    this._promo = null;
+    this._promoOutside = null;
+    this._promoKey = null;
 
     this.grid.addEventListener('pointerdown', (e) => this._down(e));
     this.grid.addEventListener('pointermove', (e) => this._drag(e));
     this.grid.addEventListener('pointerup', (e) => this._up(e));
     this.grid.addEventListener('pointercancel', () => this._cancel());
+    // 브라우저 오른쪽 클릭 메뉴를 막는다(오른쪽 클릭은 판에 표시를 남기는 데 쓴다).
+    this.el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  // targetsOf(square) → 그 칸의 기물이 갈 수 있는 칸 목록, onMove(from, to, dragged)
+  // targetsOf(square) → 그 칸의 기물이 갈 수 있는 칸 목록
+  // onMove(from, to, dragged, promotion) — promotion 은 승격이 아니면 undefined
+  // needsPromotion(from, to) → 승격 선택 창이 필요한지 여부(선택)
   setHandlers(handlers) {
     this.handlers = handlers;
   }
@@ -54,17 +75,31 @@ export class Board {
     return FILES[flipped ? 7 - c : c] + (flipped ? r + 1 : 8 - r);
   }
 
-  // opts: { fen, flipped, lastMove, arrow, badge, locked, animate: [{from, to}] }
+  // opts: { fen, flipped, lastMove, arrow, badge, locked, checkSquare, hintSquare, animate: [{from, to}] }
   render(opts) {
     if (this.drag) {
       // 끌고 있는 중에는 판을 다시 그리지 않고, 놓은 뒤에 반영한다.
       this.pending = opts;
       return;
     }
+    const fenChanged = this._lastFen !== opts.fen;
+    if (fenChanged) {
+      // 국면(FEN)이 바뀌면 사용자가 남긴 표시를 지운다.
+      // 엔진 갱신처럼 같은 FEN으로 다시 그릴 때는 그대로 둔다.
+      this.userMarks.clear();
+      this.userArrows = [];
+      this._closePromotion(false);
+      this._lastFen = opts.fen;
+    }
     this.opts = opts;
     this.selected = null;
     this.targets = [];
-    const { fen, flipped = false, lastMove = null, arrow = null, badge = null } = opts;
+    const {
+      fen, flipped = false, lastMove = null, arrow = null, badge = null,
+      checkSquare = null, hintSquare = null,
+    } = opts;
+    this.checkSquare = checkSquare || null;
+    this.hintSquare = hintSquare || null;
 
     const at = {};
     fen.split(' ')[0].split('/').forEach((row, ri) => {
@@ -86,8 +121,13 @@ export class Board {
         const rank = flipped ? r + 1 : 8 - r;
         const name = FILES[file] + rank;
         const sq = document.createElement('div');
-        sq.className = 'cb-sq ' + ((file + rank) % 2 === 0 ? 'dark' : 'light');
-        if (lastMove && (lastMove.from === name || lastMove.to === name)) sq.classList.add('last');
+        const cls = ['cb-sq', (file + rank) % 2 === 0 ? 'dark' : 'light'];
+        if (lastMove && (lastMove.from === name || lastMove.to === name)) cls.push('last');
+        if (this.checkSquare === name) cls.push('check');
+        if (this.hintSquare === name) cls.push('hint-sq');
+        const mark = this.userMarks.get(name);
+        if (mark) cls.push('mark-' + mark);
+        sq.className = cls.join(' ');
         if (c === 0) {
           const lab = document.createElement('span');
           lab.className = 'cb-rank';
@@ -140,8 +180,9 @@ export class Board {
       this.badge.hidden = false;
       this.badge.textContent = badge.text;
       this.badge.className = 'cb-badge ' + badge.cls;
-      this.badge.style.left = `calc(${(p.c + 1) * 12.5}% - 1.15em)`;
-      this.badge.style.top = `calc(${p.r * 12.5}% - 0.35em)`;
+      // 오른쪽 위 모서리 안쪽에 붙이되, 판 밖으로 잘리지 않도록 clamp 한다.
+      this.badge.style.left = `max(2px, calc(${(p.c + 1) * 12.5}% - 2.1em))`;
+      this.badge.style.top = `min(calc(${p.r * 12.5}% + 2px), calc(100% - 1.7em))`;
     } else {
       this.badge.hidden = true;
     }
@@ -154,12 +195,48 @@ export class Board {
     if (this.opts) this._drawArrows();
   }
 
+  // 체크 칸 강조(예: 'e8'). null 이면 해제.
+  setCheckSquare(square) {
+    if (this.checkSquare && this.sq[this.checkSquare]) this.sq[this.checkSquare].classList.remove('check');
+    this.checkSquare = square || null;
+    if (this.checkSquare && this.sq[this.checkSquare]) this.sq[this.checkSquare].classList.add('check');
+  }
+
+  // 힌트 칸 강조(Retry Mistakes 훈련용). null 이면 해제.
+  setHintSquare(square) {
+    if (this.hintSquare && this.sq[this.hintSquare]) this.sq[this.hintSquare].classList.remove('hint-sq');
+    this.hintSquare = square || null;
+    if (this.hintSquare && this.sq[this.hintSquare]) this.sq[this.hintSquare].classList.add('hint-sq');
+  }
+
+  // 위협 화살표. threat: { from, to } | null
+  setThreat(threat) {
+    this.threat = threat && threat.from && threat.to ? threat : null;
+    if (this.opts) this._drawArrows();
+  }
+
+  // 오른쪽 클릭으로 남긴 마크·화살표를 모두 지운다.
+  clearAnnotations() {
+    this.userMarks.clear();
+    this.userArrows = [];
+    this._applyMarks();
+    if (this.opts) this._drawArrows();
+  }
+
+  _applyMarks() {
+    for (const [name, sq] of Object.entries(this.sq)) {
+      for (const color of MARK_COLORS) sq.classList.remove('mark-' + color);
+      const color = this.userMarks.get(name);
+      if (color) sq.classList.add('mark-' + color);
+    }
+  }
+
   _drawArrows() {
+    if (!this.opts) return;
     const { arrow = null, flipped = false } = this.opts;
-    const list = arrow ? [{ ...arrow, width: 0.17, opacity: 0.9, cls: 'best' }] : this.hints || [];
     this.svg.replaceChildren();
-    // 굵은(더 좋은) 화살표가 위에 오도록 거꾸로 그린다.
-    for (const h of list.slice().reverse()) {
+    const addArrow = (h) => {
+      if (!h || !h.from || !h.to) return;
       const a = this._xy(h.from, flipped);
       const b = this._xy(h.to, flipped);
       const x1 = a.c + 0.5, y1 = a.r + 0.5, x2 = b.c + 0.5, y2 = b.r + 0.5;
@@ -180,7 +257,28 @@ export class Board {
       ].join(' '));
       shape.setAttribute('opacity', h.opacity);
       if (h.cls) shape.setAttribute('class', h.cls);
+      if (h.fill) shape.setAttribute('fill', h.fill);
       this.svg.append(shape);
+    };
+
+    if (arrow) {
+      addArrow({ ...arrow, width: 0.17, opacity: 0.9, cls: 'best' });
+    } else {
+      // 굵은(더 좋은) 화살표가 위에 오도록 거꾸로 그린다.
+      for (const h of (this.hints || []).slice().reverse()) addArrow(h);
+      if (this.threat) {
+        addArrow({ ...this.threat, width: 0.16, opacity: 0.78, cls: 'threat', fill: '#dc143c' });
+      }
+    }
+    // 사용자 화살표는 맨 위에 그린다.
+    for (const u of this.userArrows) {
+      addArrow({
+        ...u,
+        width: 0.17,
+        opacity: 0.85,
+        cls: 'user-' + u.color,
+        fill: USER_ARROW_FILL[u.color],
+      });
     }
   }
 
@@ -200,7 +298,14 @@ export class Board {
   }
 
   _down(e) {
-    if (!this.handlers || !this.opts || this.opts.locked || e.button > 0) return;
+    if (e.button === 2) {
+      this._rightDown(e);
+      return;
+    }
+    // 왼쪽 클릭으로 판을 누르면 사용자 표시를 지운다.
+    if (e.button === 0) this.clearAnnotations();
+    if (e.button > 0) return;
+    if (!this.handlers || !this.opts || this.opts.locked) return;
     const name = this._squareAt(e.clientX, e.clientY);
     if (!name) return;
 
@@ -208,7 +313,7 @@ export class Board {
     if (this.selected && this.targets.includes(name)) {
       const from = this.selected;
       this._clear();
-      this.handlers.onMove(from, name, false);
+      this._completeMove(from, name, false);
       return;
     }
 
@@ -240,6 +345,10 @@ export class Board {
   }
 
   _up(e) {
+    if (e.button === 2 || this.rightDrag) {
+      this._rightUp(e);
+      return;
+    }
     const d = this.drag;
     if (!d) return;
     this.drag = null;
@@ -255,13 +364,24 @@ export class Board {
     this.pending = null;
     if (move) {
       this._clear();
-      this.handlers.onMove(move.from, move.to, true);
+      if (pending) this.render(pending);
+      this._completeMove(move.from, move.to, true);
     } else if (pending) {
       this.render(pending);
     }
   }
 
   _cancel() {
+    if (this.rightDrag) {
+      try {
+        if (this.grid.hasPointerCapture(this.rightDrag.id)) {
+          this.grid.releasePointerCapture(this.rightDrag.id);
+        }
+      } catch {
+        // 이미 풀렸으면 무시
+      }
+      this.rightDrag = null;
+    }
     const d = this.drag;
     if (!d) return;
     this.drag = null;
@@ -270,5 +390,166 @@ export class Board {
     this.pending = null;
     this._clear();
     if (pending) this.render(pending);
+  }
+
+  // ---------- 승격 선택 ----------
+
+  _completeMove(from, to, dragged) {
+    if (this.handlers.needsPromotion && this.handlers.needsPromotion(from, to)) {
+      this._openPromotion(from, to, dragged);
+      return;
+    }
+    this.handlers.onMove(from, to, dragged);
+  }
+
+  _openPromotion(from, to, dragged) {
+    this._closePromotion(false);
+    const fen = this.opts && this.opts.fen;
+    const color = fen && fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const flipped = !!(this.opts && this.opts.flipped);
+    const p = this._xy(to, flipped);
+
+    const box = document.createElement('div');
+    box.className = 'cb-promo';
+    box.style.position = 'absolute';
+    box.style.left = `${p.c * 12.5}%`;
+    box.style.width = '12.5%';
+    box.style.zIndex = '20';
+    box.style.display = 'flex';
+    if (p.r === 0) {
+      // 맨 위 줄이면 위에서 아래로 펼친다.
+      box.style.top = '0';
+      box.style.flexDirection = 'column';
+    } else if (p.r === 7) {
+      // 맨 아래 줄이면 아래에서 위로 펼친다.
+      box.style.bottom = '0';
+      box.style.flexDirection = 'column-reverse';
+    } else if (p.r < 4) {
+      box.style.top = `${p.r * 12.5}%`;
+      box.style.flexDirection = 'column';
+    } else {
+      box.style.bottom = `${(7 - p.r) * 12.5}%`;
+      box.style.flexDirection = 'column-reverse';
+    }
+    box.style.background = 'rgba(255, 255, 255, 0.92)';
+    box.style.borderRadius = '4px';
+    box.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.45)';
+
+    for (const promo of ['q', 'r', 'b', 'n']) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cb-promo-piece';
+      btn.dataset.promotion = promo;
+      btn.style.display = 'block';
+      btn.style.width = '100%';
+      btn.style.aspectRatio = '1';
+      btn.style.padding = '0';
+      btn.style.border = '0';
+      btn.style.background = 'transparent';
+      btn.style.cursor = 'pointer';
+      const img = document.createElement('img');
+      img.src = PIECES[color + promo.toUpperCase()];
+      img.alt = promo.toUpperCase();
+      img.draggable = false;
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.pointerEvents = 'none';
+      btn.append(img);
+      btn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this._closePromotion(false);
+        this.handlers.onMove(from, to, dragged, promo);
+      });
+      box.append(btn);
+    }
+
+    this.el.append(box);
+    this._promo = { el: box, from, to, dragged };
+    // 이번 포인터 이벤트가 끝난 뒤에 바깥 클릭·Escape 취소를 붙인다.
+    setTimeout(() => {
+      if (!this._promo || this._promo.el !== box) return;
+      this._promoOutside = (ev) => {
+        if (box.contains(ev.target)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._closePromotion(true);
+      };
+      this._promoKey = (ev) => {
+        if (ev.key !== 'Escape') return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._closePromotion(true);
+      };
+      document.addEventListener('pointerdown', this._promoOutside, true);
+      document.addEventListener('keydown', this._promoKey, true);
+    }, 0);
+  }
+
+  _closePromotion(renderPending) {
+    if (this._promo) {
+      this._promo.el.remove();
+      this._promo = null;
+    }
+    if (this._promoOutside) {
+      document.removeEventListener('pointerdown', this._promoOutside, true);
+      this._promoOutside = null;
+    }
+    if (this._promoKey) {
+      document.removeEventListener('keydown', this._promoKey, true);
+      this._promoKey = null;
+    }
+    if (renderPending && this.pending) {
+      const pending = this.pending;
+      this.pending = null;
+      this.render(pending);
+    }
+  }
+
+  // ---------- 오른쪽 클릭 표시 ----------
+
+  _rightDown(e) {
+    if (!this.opts) return;
+    const name = this._squareAt(e.clientX, e.clientY);
+    if (!name) return;
+    const color = e.shiftKey ? 'red'
+      : e.altKey ? 'blue'
+        : (e.ctrlKey || e.metaKey) ? 'yellow'
+          : 'green';
+    this.rightDrag = { from: name, color, id: e.pointerId };
+    try {
+      this.grid.setPointerCapture(e.pointerId);
+    } catch {
+      // 캡처를 못 해도 pointerup 은 그리드에서 받는다
+    }
+    e.preventDefault();
+  }
+
+  _rightUp(e) {
+    const r = this.rightDrag;
+    if (!r) return;
+    this.rightDrag = null;
+    try {
+      if (this.grid.hasPointerCapture(r.id)) this.grid.releasePointerCapture(r.id);
+    } catch {
+      // 이미 풀렸으면 무시
+    }
+    const to = this._squareAt(e.clientX, e.clientY);
+    if (!to) return;
+    e.preventDefault();
+    if (to === r.from) {
+      // 같은 칸이면 칸 표시를 토글한다(같은 색이면 지우고, 다른 색이면 바꾼다).
+      if (this.userMarks.get(to) === r.color) this.userMarks.delete(to);
+      else this.userMarks.set(to, r.color);
+      this._applyMarks();
+    } else {
+      // 다른 칸이면 화살표를 토글한다.
+      const i = this.userArrows.findIndex(
+        (a) => a.from === r.from && a.to === to && a.color === r.color,
+      );
+      if (i >= 0) this.userArrows.splice(i, 1);
+      else this.userArrows.push({ from: r.from, to, color: r.color });
+      if (this.opts) this._drawArrows();
+    }
   }
 }

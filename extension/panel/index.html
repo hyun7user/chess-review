@@ -6,90 +6,226 @@
 <title>체스 복기</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-theme="classic">
 <main id="app">
   <header class="top">
-    <h1>체스 복기</h1>
+    <h1>체스 복기 <span class="ver">v0.3</span></h1>
     <div class="top-actions">
-      <button id="soundBtn" class="ghost" aria-label="놓는 소리 켜기/끄기">소리 켬</button>
-      <button id="sizeBtn" class="ghost" hidden aria-label="패널 너비 바꾸기">넓게</button>
-      <button id="newGameBtn" class="ghost" hidden>다른 기보</button>
-      <button id="closeBtn" class="ghost" hidden aria-label="패널 닫기">닫기</button>
+      <button id="settingsBtn" class="ghost" type="button" aria-label="설정" title="설정">⚙ 설정</button>
+      <button id="helpBtn" class="ghost" type="button" aria-label="단축키" title="단축키 (?)">?</button>
+      <button id="sizeBtn" class="ghost" type="button" hidden aria-label="패널 너비 바꾸기">넓게</button>
+      <button id="newGameBtn" class="ghost" type="button" hidden>다른 기보</button>
+      <button id="closeBtn" class="ghost" type="button" hidden aria-label="패널 닫기">닫기</button>
+    </div>
+
+    <div id="settingsPopover" class="card popover" hidden>
+      <div class="set-group">
+        <div class="set-label">판 테마</div>
+        <div class="theme-swatches">
+          <button type="button" class="theme-swatch" data-theme="classic" title="클래식" aria-label="클래식 테마">
+            <span class="swatch"><i></i><i></i><i></i><i></i></span><span>클래식</span>
+          </button>
+          <button type="button" class="theme-swatch" data-theme="wood" title="우드" aria-label="우드 테마">
+            <span class="swatch"><i></i><i></i><i></i><i></i></span><span>우드</span>
+          </button>
+          <button type="button" class="theme-swatch" data-theme="blue" title="블루" aria-label="블루 테마">
+            <span class="swatch"><i></i><i></i><i></i><i></i></span><span>블루</span>
+          </button>
+          <button type="button" class="theme-swatch" data-theme="slate" title="슬레이트" aria-label="슬레이트 테마">
+            <span class="swatch"><i></i><i></i><i></i><i></i></span><span>슬레이트</span>
+          </button>
+        </div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">분석 깊이</div>
+        <div id="depthGroup" class="seg-group">
+          <button type="button" class="seg-opt" data-depth="fast">빠르게</button>
+          <button type="button" class="seg-opt active" data-depth="standard">표준</button>
+          <button type="button" class="seg-opt" data-depth="deep">깊게</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">엔진 추천 줄</div>
+        <div id="linesGroup" class="seg-group">
+          <button type="button" class="seg-opt" data-lines="1">1줄</button>
+          <button type="button" class="seg-opt active" data-lines="2">2줄</button>
+          <button type="button" class="seg-opt" data-lines="3">3줄</button>
+        </div>
+      </div>
+      <div class="set-actions">
+        <button id="soundBtn" class="ghost" type="button">소리 켬</button>
+        <button id="reanalyzeBtn" class="ghost" type="button">현재 게임 다시 분석</button>
+      </div>
     </div>
   </header>
 
-  <section id="loader" class="card" hidden>
-    <label for="pgn">끝난 게임의 링크(chess.com·lichess)나 PGN을 붙여넣어 주세요.</label>
-    <textarea id="pgn" rows="9" spellcheck="false" placeholder="https://www.chess.com/game/live/123456789&#10;https://lichess.org/AbCd1234&#10;또는 1. e4 e5 2. Nf3 Nc6 …"></textarea>
-    <div id="userRow" class="user-row" hidden>
-      <label for="ccUser">chess.com 이름</label>
-      <input id="ccUser" type="text" autocomplete="off" spellcheck="false" placeholder="이 게임을 둔 사람">
+  <section id="loader" class="card loader-card" hidden>
+    <div class="seg-tabs">
+      <button id="loadTabPgn" class="seg-tab active" type="button" data-load-tab="pgn">링크 / PGN</button>
+      <button id="loadTabUser" class="seg-tab" type="button" data-load-tab="user">아이디로 최근 대국</button>
     </div>
-    <div class="row">
-      <button id="analyzeBtn" class="primary">분석 시작</button>
-      <button id="sampleBtn" class="ghost">예시 게임 넣기</button>
+
+    <div id="loadPanePgn" class="load-pane">
+      <label for="pgn">끝난 게임의 링크(chess.com·lichess)나 PGN을 붙여넣어 주세요.</label>
+      <textarea id="pgn" rows="7" spellcheck="false" placeholder="https://www.chess.com/game/live/123456789&#10;https://lichess.org/AbCd1234&#10;또는 1. e4 e5 2. Nf3 Nc6 …"></textarea>
+      <div id="userRow" class="user-row" hidden>
+        <label for="ccUser">chess.com 이름</label>
+        <input id="ccUser" type="text" autocomplete="off" spellcheck="false" placeholder="이 게임을 둔 사람">
+      </div>
+      <div class="row">
+        <button id="analyzeBtn" class="primary" type="button">분석 시작</button>
+        <button id="sampleBtn" class="ghost" type="button">예시: 오페라 게임</button>
+        <button id="sampleTacticBtn" class="ghost" type="button">예시: 실수/전술</button>
+      </div>
     </div>
+
+    <div id="loadPaneUser" class="load-pane" hidden>
+      <div class="user-fetch-row">
+        <select id="fetchSite" aria-label="사이트">
+          <option value="chesscom">chess.com</option>
+          <option value="lichess">lichess</option>
+        </select>
+        <input id="fetchUser" type="text" autocomplete="off" spellcheck="false" placeholder="사용자 아이디 입력">
+        <button id="fetchGamesBtn" class="primary" type="button">불러오기</button>
+      </div>
+      <div id="fetchedGames" class="game-list"></div>
+    </div>
+
     <p id="loadStatus" class="dim" hidden></p>
     <p id="loadError" class="error" hidden></p>
+
+    <div id="recentWrap" class="recent-wrap" hidden>
+      <div class="recent-head">
+        <span class="recent-title">최근 복기한 게임</span>
+        <button id="clearHistoryBtn" class="ghost tiny" type="button">기록 비우기</button>
+      </div>
+      <div id="recentGames" class="game-list"></div>
+    </div>
   </section>
 
   <section id="review" hidden>
-    <div class="players card">
-      <div class="player"><span class="dot w"></span><span id="whiteName" class="name"></span><span id="whiteAcc" class="acc"></span></div>
-      <div id="result" class="result"></div>
-      <div class="player right"><span id="blackAcc" class="acc"></span><span id="blackName" class="name"></span><span class="dot b"></span></div>
-    </div>
-
     <div class="layout">
       <div class="board-col">
+        <div id="playerTop" class="player-strip">
+          <span class="dot" id="topDot"></span>
+          <span id="topName" class="name"></span>
+          <span id="topAcc" class="pill acc" hidden></span>
+          <span id="topElo" class="pill elo" hidden></span>
+          <span id="topCaptured" class="captured"></span>
+          <span id="topMat" class="mat-diff"></span>
+        </div>
+
         <div class="board-wrap">
           <div id="evalBar" class="eval-bar" title="백 승률"><div id="evalFill"></div><span id="evalText"></span></div>
           <div id="board"></div>
         </div>
+
+        <div id="playerBottom" class="player-strip">
+          <span class="dot" id="botDot"></span>
+          <span id="botName" class="name"></span>
+          <span id="botAcc" class="pill acc" hidden></span>
+          <span id="botElo" class="pill elo" hidden></span>
+          <span id="botCaptured" class="captured"></span>
+          <span id="botMat" class="mat-diff"></span>
+        </div>
+
+        <div class="opening-bar">
+          <span id="openingEco" class="eco-pill" hidden></span>
+          <span id="openingName" class="opening-name"></span>
+          <span id="result" class="result"></span>
+        </div>
+
         <div class="nav">
-          <button id="firstBtn" aria-label="처음으로">⏮</button>
-          <button id="prevBtn" aria-label="이전 수">◀</button>
-          <button id="nextBtn" aria-label="다음 수">▶</button>
-          <button id="lastBtn" aria-label="끝으로">⏭</button>
-          <button id="flipBtn" aria-label="판 뒤집기">⇅</button>
+          <button id="firstBtn" type="button" aria-label="처음으로" title="처음 (↑)">⏮</button>
+          <button id="prevBtn" type="button" aria-label="이전 수" title="이전 (←)">◀</button>
+          <button id="autoBtn" type="button" aria-label="자동 재생" title="자동 재생 (Space)">⏯</button>
+          <button id="nextBtn" type="button" aria-label="다음 수" title="다음 (→)">▶</button>
+          <button id="lastBtn" type="button" aria-label="끝으로" title="끝 (↓)">⏭</button>
+          <button id="flipBtn" type="button" aria-label="판 뒤집기" title="판 뒤집기 (F)">⇅</button>
+          <button id="threatBtn" class="ghost toggle-btn" type="button" aria-label="위협 보기" title="상대 위협 보기 (T)">위협</button>
           <span class="spacer"></span>
-          <button id="prevBadBtn" class="ghost">◀ 실수</button>
-          <button id="nextBadBtn" class="ghost">실수 ▶</button>
+          <button id="prevBadBtn" class="ghost" type="button" title="이전 실수">◀ 실수</button>
+          <button id="nextBadBtn" class="ghost" type="button" title="다음 실수 (B)">실수 ▶</button>
         </div>
       </div>
 
       <div class="side-col">
         <div id="progress" class="card progress">
-          <div class="progress-line"><span id="progressText">엔진 준비 중…</span></div>
+          <div class="progress-line"><span id="progressText">엔진 준비 중…</span><span id="progressMeta" class="dim"></span></div>
           <div class="bar"><div id="progressFill"></div></div>
         </div>
 
-        <div id="detail" class="card detail"></div>
-
-        <div id="lines" class="card lines"></div>
-
-        <div id="variation" class="card variation" hidden></div>
-
-        <div class="card">
-          <svg id="graph" class="graph" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="승률 그래프"></svg>
+        <div class="seg-tabs main-tabs">
+          <button id="tabReviewBtn" class="seg-tab active" type="button" data-tab="review">복기</button>
+          <button id="tabSummaryBtn" class="seg-tab" type="button" data-tab="summary">요약</button>
+          <button id="tabTrainBtn" class="seg-tab" type="button" data-tab="train">실수 훈련 <span id="trainCount" class="tab-badge" hidden>0</span></button>
         </div>
 
-        <table id="summary" class="card summary">
-          <thead><tr><th></th><th>백</th><th>흑</th></tr></thead>
-          <tbody>
-            <tr><td>정확도</td><td id="sumAccW">–</td><td id="sumAccB">–</td></tr>
-            <tr class="inaccuracy"><td>부정확 ?!</td><td id="sumInaW">–</td><td id="sumInaB">–</td></tr>
-            <tr class="mistake"><td>실수 ?</td><td id="sumMisW">–</td><td id="sumMisB">–</td></tr>
-            <tr class="blunder"><td>블런더 ??</td><td id="sumBluW">–</td><td id="sumBluB">–</td></tr>
-          </tbody>
-        </table>
+        <div id="paneReview" class="tab-pane">
+          <div id="detail" class="card detail"></div>
+          <div id="lines" class="card lines"></div>
+          <div id="variation" class="card variation" hidden></div>
+          <div class="card graph-card">
+            <div class="graph-wrap">
+              <svg id="graph" class="graph" viewBox="0 0 300 84" preserveAspectRatio="none" role="img" aria-label="승률 그래프"></svg>
+              <div id="graphTip" class="graph-tip" hidden></div>
+            </div>
+          </div>
+          <div id="moves" class="card moves"></div>
+        </div>
 
-        <div id="moves" class="card moves"></div>
+        <div id="paneSummary" class="tab-pane" hidden>
+          <div id="summaryHero" class="card summary-hero"></div>
+          <div id="phaseCard" class="card phase-card"></div>
+          <table id="summary" class="card summary">
+            <thead><tr><th>수 판정</th><th>백</th><th>흑</th></tr></thead>
+            <tbody id="summaryBody"></tbody>
+          </table>
+          <div id="momentsCard" class="card moments-card">
+            <div class="moments-head">
+              <h2>핵심 순간</h2>
+            </div>
+            <div id="momentsList" class="moments-list"></div>
+          </div>
+          <div class="card export-card">
+            <button id="copyPgnBtn" class="ghost" type="button">주석 PGN 복사</button>
+            <button id="dlPgnBtn" class="ghost" type="button">PGN 저장</button>
+            <button id="copyFenBtn" class="ghost" type="button">현재 FEN 복사</button>
+            <button id="openLichessBtn" class="ghost" type="button">Lichess 분석 열기</button>
+          </div>
+        </div>
+
+        <div id="paneTrain" class="tab-pane" hidden>
+          <div id="trainCard" class="card train-card"></div>
+        </div>
       </div>
     </div>
   </section>
 
-  <footer class="foot">엔진: Stockfish 19 lite (GPLv3) · 소리: lichess sfx, Enigmahack (AGPLv3+) · 끝난 게임 복기 전용</footer>
+  <div id="helpModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <h2 id="helpTitle">단축키 · 마우스</h2>
+      <div class="shortcut-list">
+        <div class="shortcut-row"><span>이전 / 다음 수</span><span><kbd>←</kbd> <kbd>→</kbd></span></div>
+        <div class="shortcut-row"><span>처음 / 끝으로</span><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+        <div class="shortcut-row"><span>자동 재생</span><kbd>Space</kbd></div>
+        <div class="shortcut-row"><span>판 뒤집기</span><kbd>F</kbd></div>
+        <div class="shortcut-row"><span>추천 화살표</span><kbd>A</kbd></div>
+        <div class="shortcut-row"><span>위협 화살표</span><kbd>T</kbd></div>
+        <div class="shortcut-row"><span>다음 실수</span><kbd>B</kbd></div>
+        <div class="shortcut-row"><span>칸 강조</span><kbd>우클릭</kbd></div>
+        <div class="shortcut-row"><span>화살표 그리기</span><kbd>우클릭 드래그</kbd></div>
+        <div class="shortcut-row"><span>닫기</span><kbd>Esc</kbd></div>
+      </div>
+      <div class="modal-actions">
+        <button id="closeHelpBtn" class="primary" type="button">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <footer class="foot">엔진: Stockfish 19 lite (GPLv3) · 오프닝: Lichess ECO (CC0) · 소리: lichess sfx (AGPLv3+) · 끝난 게임 복기 전용</footer>
 </main>
 <script src="sound.js"></script>
 <script type="module" src="app.js"></script>

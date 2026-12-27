@@ -348,7 +348,10 @@
 
   // 패널이 떠 있는 동안 방향키는 패널의 복기 화면을 넘긴다.
   // 포커스가 chess.com 페이지에 있어서 패널(프레임)은 키를 직접 못 받기 때문에 여기서 넘겨준다.
-  const NAV_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+  const NAV_KEYS = [
+    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End',
+    ' ', 'f', 'F', 'a', 'A', 't', 'T', 'b', 'B',
+  ];
   window.addEventListener(
     'keydown',
     (e) => {
