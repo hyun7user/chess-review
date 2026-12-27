@@ -7,13 +7,14 @@ const CLASS_ORDER = [
   'excellent',
   'good',
   'book',
+  'tricky',
   'inaccuracy',
   'mistake',
   'miss',
   'blunder',
 ];
 
-const GRAPH_MARK_CLASSES = ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+const GRAPH_MARK_CLASSES = ['brilliant', 'great', 'tricky', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 
 const PHASE_ROWS = [
   ['opening', '오프닝'],

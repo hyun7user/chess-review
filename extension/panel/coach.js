@@ -189,17 +189,17 @@ function buildHeadline(cls, info, openingName) {
   switch (cls) {
     case 'brilliant':
       if (info.sacKo && (info.deliveredMate || info.moverHasMateAfter)) {
-        return `환상적인 ${info.sacKo} 희생으로 막을 수 없는 체크메이트를 만듭니다.`;
+        return `환상적인 ${info.sacKo} 희생! 막을 수 없는 체크메이트를 만드는 탁월한 수입니다.`;
       }
-      if (info.sacKo) return `놀라운 ${info.sacKo} 희생! 결정적인 전술 명수입니다.`;
-      if (info.deliveredMate) return '놀라운 전술적 명수! 체크메이트로 승리를 확정짓습니다.';
-      if (info.moverHasMateAfter) return '놀라운 전술적 명수! 강제 체크메이트 수순으로 이어집니다.';
-      return '놀라운 전술적 명수! 국면을 결정짓는 결정적인 한 수입니다.';
+      if (info.sacKo) return `놀라운 ${info.sacKo} 희생! 승부를 가르는 탁월한 수입니다.`;
+      if (info.deliveredMate) return '놀라운 전술적 탁월함! 체크메이트로 승리를 확정짓습니다.';
+      if (info.moverHasMateAfter) return '놀라운 전술적 탁월함! 강제 체크메이트 수순으로 이어집니다.';
+      return '놀라운 전술적 탁월함! 국면을 결정짓는 결정적인 한 수입니다.';
     case 'great':
       if (info.moveCapture || info.givesCheck || info.fork.isFork || info.sacKo) {
-        return '상대의 실수를 놓치지 않고 정확히 응징한 결정타입니다.';
+        return '상대의 실수를 정확히 응징한 결정적 유일수입니다.';
       }
-      return '국면을 지키는 유일한 좋은 수를 정확히 찾아냈습니다.';
+      return '이 국면을 지키는 유일수를 정확히 찾아냈습니다.';
     case 'book':
       return `${openingName ? openingName + '의 ' : ''}정석 이론수입니다.`;
     case 'best':
@@ -209,9 +209,14 @@ function buildHeadline(cls, info, openingName) {
       if (info.isPromotion) return '폰 승격으로 강력한 기물을 얻는 최선수입니다.';
       if (info.isCastle) return '캐슬링으로 킹을 안전하게 지키는 최선수입니다.';
       return '엔진이 가장 높게 평가한 최선수입니다.';
+    case 'tricky':
+      return '엔진 최선은 아니지만 상대가 대응하기 매우 까다로운 수입니다.';
     case 'excellent':
       if (info.deliveredMate) return '체크메이트로 승리를 마무리하는 정확한 수입니다.';
-      return '최선에 거의 근접한 아주 안정적인 수입니다.';
+      return '최선에 거의 근접한 우수한 수입니다.';
+    case 'good':
+      if (info.deliveredMate) return '체크메이트로 승리를 마무리하는 결정적인 수입니다.';
+      return '국면을 안정적으로 이어가는 좋은 수입니다.';
     case 'inaccuracy':
       if (info.allowedMate) return '부정확한 수! 상대에게 강제 체크메이트를 허용했습니다.';
       return '조금 아쉬운 부정확한 수입니다.';
@@ -227,7 +232,7 @@ function buildHeadline(cls, info, openingName) {
       return '승패를 가르는 치명적인 블런더입니다.';
     default:
       if (info.deliveredMate) return '체크메이트로 승리를 마무리하는 결정적인 수입니다.';
-      return '무난하게 국면을 이어가는 수입니다.';
+      return '국면을 안정적으로 이어가는 좋은 수입니다.';
   }
 }
 
@@ -312,6 +317,10 @@ function buildExplanation(cls, info, j, opening, openingName, ply) {
     add(`오프닝 「${openingName}」 라인을 따르고 있습니다.`);
   }
 
+  if (cls === 'tricky') {
+    add('상대가 정확한 유일 응수를 찾지 못하면 크게 흔들리는 압박을 걸었습니다.');
+  }
+
   if (info.sacKo) {
     if (info.deliveredMate || info.moverHasMateAfter) {
       add(`${josa(info.sacKo, '을', '를')} 희생해 체크메이트 수순을 만듭니다.`);
@@ -349,17 +358,17 @@ function buildExplanation(cls, info, j, opening, openingName, ply) {
     info.isCastle ||
     info.isPromotion;
 
-  if (!hasTactic && info.capturedKo) {
+  if (info.capturedKo && (!hasTactic || cls === 'tricky')) {
     add(`상대 ${josa(info.capturedKo, '을', '를')} 포획했습니다.`);
   }
 
-  const hasDetail = hasTactic || (!hasTactic && info.capturedKo);
+  const hasDetail = hasTactic || (!hasTactic && info.capturedKo) || cls === 'tricky';
   if (!hasDetail) {
     if (cls === 'best') add('엔진 평가 기준 최선의 수로 국면을 안정적으로 이끕니다.');
     else if (cls === 'excellent') add('최선수와의 차이가 거의 없어 흐름을 잘 유지했습니다.');
     else if (cls === 'great') add('다른 수로는 흔들릴 수 있는 국면을 정확히 붙잡았습니다.');
     else if (cls === 'brilliant') add('정확한 전술적 판단이 빛나는 한 수입니다.');
-    else add('특별한 위험 없이 국면을 무난하게 이어갑니다.');
+    else add('국면을 안정적으로 이어가는 좋은 수입니다.');
   }
 
   return parts.join(' ');
@@ -576,6 +585,7 @@ export function explainMove(game, ply, evals, judged, opening) {
   if (isPromotion) addMotif('폰 승격');
   if (isCastle) addMotif('캐슬링');
   if (cls === 'book') addMotif('오프닝 이론');
+  if (cls === 'tricky') addMotif('까다로운 압박');
 
   const headline = buildHeadline(cls, info, openingName);
   const explanation = buildExplanation(cls, info, j, opening, openingName, ply);

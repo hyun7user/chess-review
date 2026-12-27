@@ -16,6 +16,7 @@
   --c-excellent: #96bc4b;
   --c-good: #8ea38b;
   --c-book: #c8a26a;
+  --c-tricky: #a875e3;
   --c-inaccuracy: #f7c631;
   --c-mistake: #e6912c;
   --c-miss: #ff7769;
@@ -668,6 +669,7 @@ select { color-scheme: dark; }
 .cb-badge.excellent { background: var(--c-excellent); color: #141f07; }
 .cb-badge.good { background: var(--c-good); color: #101710; }
 .cb-badge.book { background: var(--c-book); color: #241708; }
+.cb-badge.tricky { background: var(--c-tricky); color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25); }
 .cb-badge.inaccuracy { background: var(--c-inaccuracy); color: #2a2000; }
 .cb-badge.mistake { background: var(--c-mistake); color: #2a1400; }
 .cb-badge.miss { background: var(--c-miss); color: #2b0805; }
@@ -879,7 +881,7 @@ select { color-scheme: dark; }
 .summary td.clickable { cursor: pointer; font-weight: 700; border-radius: 5px; }
 .summary td.clickable:hover { background: var(--surface-2); color: var(--accent-hi); }
 
-/* 판정 태그 (10단계) */
+/* 판정 태그 (11단계) */
 .tag {
   display: inline-flex;
   align-items: center;
@@ -898,6 +900,7 @@ select { color-scheme: dark; }
 .tag.excellent { background: var(--c-excellent); color: #141f07; }
 .tag.good { background: var(--c-good); color: #101710; }
 .tag.book { background: var(--c-book); color: #241708; }
+.tag.tricky { background: var(--c-tricky); color: #fff; }
 .tag.inaccuracy { background: var(--c-inaccuracy); color: #2a2000; }
 .tag.mistake { background: var(--c-mistake); color: #2a1400; }
 .tag.miss { background: var(--c-miss); color: #2b0805; }
@@ -1017,6 +1020,7 @@ select { color-scheme: dark; }
 .graph .mark.excellent { stroke: var(--c-excellent); }
 .graph .mark.good { stroke: var(--c-good); }
 .graph .mark.book { stroke: var(--c-book); }
+.graph .mark.tricky { stroke: var(--c-tricky); }
 .graph .mark.inaccuracy { stroke: var(--c-inaccuracy); }
 .graph .mark.mistake { stroke: var(--c-mistake); }
 .graph .mark.miss { stroke: var(--c-miss); }
@@ -1082,6 +1086,7 @@ select { color-scheme: dark; }
 .moves .ply.excellent .m { color: var(--c-excellent); }
 .moves .ply.good .m { color: var(--c-good); }
 .moves .ply.book .m { color: var(--c-book); }
+.moves .ply.tricky .m { color: var(--c-tricky); }
 .moves .ply.inaccuracy .m { color: var(--c-inaccuracy); }
 .moves .ply.mistake .m { color: var(--c-mistake); }
 .moves .ply.miss .m { color: var(--c-miss); }
@@ -1160,7 +1165,7 @@ select { color-scheme: dark; }
 .phase-card .phase-row:last-child { border-bottom: 0; }
 .phase-card .phase-row .phase-label { color: var(--dim); font-weight: 600; }
 
-/* 10단계 판정 표 */
+/* 11단계 판정 표 */
 .summary {
   width: 100%;
   border-collapse: separate;
@@ -1189,6 +1194,7 @@ select { color-scheme: dark; }
 .summary tr.excellent td:first-child { color: var(--c-excellent); }
 .summary tr.good td:first-child { color: var(--c-good); }
 .summary tr.book td:first-child { color: var(--c-book); }
+.summary tr.tricky td:first-child { color: var(--c-tricky); }
 .summary tr.inaccuracy td:first-child { color: var(--c-inaccuracy); }
 .summary tr.mistake td:first-child { color: var(--c-mistake); }
 .summary tr.miss td:first-child { color: var(--c-miss); }

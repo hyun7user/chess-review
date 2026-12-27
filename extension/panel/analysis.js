@@ -421,16 +421,17 @@ export function detectSacrifice(fenBefore, move, fenAfter) {
 // ---------- 수 판정 ----------
 
 export const CLASS_INFO = {
-  brilliant: { label: '명수', mark: '!!', order: 0 },
-  great: { label: '훌륭함', mark: '!', order: 1 },
+  brilliant: { label: '탁월함', mark: '!!', order: 0 },
+  great: { label: '유일수', mark: '!', order: 1 },
   best: { label: '최선', mark: '★', order: 2 },
-  excellent: { label: '아주 좋음', mark: '', order: 3 },
-  good: { label: '무난', mark: '', order: 4 },
+  excellent: { label: '우수함', mark: '', order: 3 },
+  good: { label: '좋은 수', mark: '', order: 4 },
   book: { label: '이론수', mark: '📖', order: 5 },
-  inaccuracy: { label: '부정확', mark: '?!', order: 6 },
-  mistake: { label: '실수', mark: '?', order: 7 },
-  miss: { label: '기회 놓침', mark: '✕', order: 8 },
-  blunder: { label: '블런더', mark: '??', order: 9 },
+  tricky: { label: '까다로움', mark: '!?', order: 6 },
+  inaccuracy: { label: '부정확', mark: '?!', order: 7 },
+  mistake: { label: '실수', mark: '?', order: 8 },
+  miss: { label: '놓침', mark: '✕', order: 9 },
+  blunder: { label: '블런더', mark: '??', order: 10 },
 };
 
 export const BAD_CLASSES = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
@@ -552,6 +553,7 @@ export function judge(game, evals, opening = null) {
       r.drop < 5 &&
       !(a && a.mate && Math.sign(a.mate) === moverSign);
 
+    const allowedMate = !r.oppHadMate && r.oppNowHasMate;
     let cls = 'good';
     if (isBook) {
       cls = 'book';
@@ -584,7 +586,6 @@ export function judge(game, evals, opening = null) {
       } else if (r.isBest || r.drop === 0) {
         cls = 'best';
       } else {
-        const allowedMate = !r.oppHadMate && r.oppNowHasMate;
         const hadShot = (i > 0 && prevDrop >= 10) || r.before >= 70;
         const isMiss = hadShot && r.drop >= 10 && r.after >= 38 && !allowedMate;
         if ((r.drop >= BLUNDER && !isMiss) || allowedMate) cls = 'blunder';
@@ -593,6 +594,32 @@ export function judge(game, evals, opening = null) {
         else if (r.drop >= INACCURACY) cls = 'inaccuracy';
         else if (r.drop < 2) cls = 'excellent';
         else cls = 'good';
+      }
+    }
+
+    // 까다로움(!?): 최선은 아니지만 상대가 정확한 유일 응수를 찾기 어려운 압박 수.
+    let oppSecondGap = null;
+    if (
+      cls !== 'book' &&
+      cls !== 'brilliant' &&
+      cls !== 'great' &&
+      cls !== 'best' &&
+      !allowedMate &&
+      r.drop > 0 &&
+      r.drop < 9
+    ) {
+      if (b && b.second && (legalCounts[i + 1] ?? 0) > 1) {
+        const oppBest = color === 'w' ? 100 - winPercent(b) : winPercent(b);
+        const oppSecond = color === 'w' ? 100 - winPercent(b.second) : winPercent(b.second);
+        oppSecondGap = Math.max(0, oppBest - oppSecond);
+        if (
+          oppSecondGap >= 12 &&
+          r.after >= 25 &&
+          r.after <= 88 &&
+          (move.check || move.capture || sac.isSacrifice || oppSecondGap >= 18)
+        ) {
+          cls = 'tricky';
+        }
       }
     }
 
@@ -607,6 +634,7 @@ export function judge(game, evals, opening = null) {
       isBest: r.isBest,
       acc,
       secondGap: r.secondGap,
+      oppSecondGap,
       sacrifice: sac,
     };
   });
@@ -746,10 +774,11 @@ export function summarize(game, judged, evals = null, phases = null) {
 // ---------- 주요 장면 ----------
 
 const KEY_LABELS = {
-  brilliant: '명수 — 기물을 내주고도 승부를 가른 수',
-  great: '훌륭함 — 결정적인 최선수',
+  brilliant: '탁월함 — 기물을 내주고도 승부를 가른 수',
+  great: '유일수 — 흐름을 지키거나 바꾼 결정적 한 수',
+  tricky: '까다로움 — 상대가 대응하기 어려운 압박 수',
   blunder: '블런더 — 승부를 넘긴 실수',
-  miss: '기회 놓침 — 승리를 놓친 수',
+  miss: '놓침 — 결정적 기회를 놓친 수',
   mistake: '실수 — 흐름이 바뀐 수',
 };
 
@@ -757,6 +786,7 @@ function momentScore(j) {
   let score = 0;
   if (j.cls === 'brilliant') score += 35;
   else if (j.cls === 'great') score += 20;
+  else if (j.cls === 'tricky') score += 14;
   else if (j.cls === 'blunder') score += 30 + j.drop * 0.5;
   else if (j.cls === 'miss') score += 24 + j.drop * 0.4;
   else if (j.cls === 'mistake') score += 15 + j.drop * 0.3;
@@ -898,6 +928,7 @@ export async function runAnalysis(game, engine, { preset = 'standard', opening =
 const NAG_BY_CLASS = {
   brilliant: '$3',
   great: '$1',
+  tricky: '$5',
   inaccuracy: '$6',
   mistake: '$2',
   blunder: '$4',

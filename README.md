@@ -1,12 +1,12 @@
 # 체스 복기 (Chess Review)
 
 chess.com에서 게임이 끝나면 바로 옆에 패널을 띄워 Stockfish로 복기해 주는 브라우저 확장.
-수마다 승률을 분석해 10단계로 판정하고, 한국어 코치 해설과 대신 둬야 했던 수·응징 수순을 보여 준다.
+수마다 승률을 분석해 11단계로 판정하고, 한국어 코치 해설과 대신 둬야 했던 수·응징 수순을 보여 준다.
 오프닝 이름은 Lichess ECO 오프닝 DB에서 찾고, 예상 레이팅·국면별 정확도·핵심 순간을 한눈에 정리하며, 내 실수만 골라 다시 둬 보는 훈련 모드도 들어 있다.
 chess.com·lichess의 끝난 게임 링크나 PGN을 붙여넣거나, 아이디로 최근 대국을 불러와 복기할 수도 있다.
 Chrome·Edge·Whale·Brave와 맥 Safari에서 쓸 수 있다. 분석은 전부 브라우저 안에서 돌고, 기보를 받아 올 때 말고는 어디에도 요청하지 않는다.
 
-*A browser extension that opens a Stockfish review panel next to a finished chess.com game: 10-tier move classification, Korean coach explanations, punish lines, opening identification via the Lichess ECO database, estimated rating and phase accuracy, key moments, mistake training, and annotated PGN export. Runs fully in the browser. Finished games only.*
+*A browser extension that opens a Stockfish review panel next to a finished chess.com game: 11-tier move classification, Korean coach explanations, punish lines, opening identification via the Lichess ECO database, estimated rating and phase accuracy, key moments, mistake training, and annotated PGN export. Runs fully in the browser. Finished games only.*
 
 ![체스 복기 화면](docs/screenshot.jpg)
 
@@ -59,7 +59,7 @@ open ~/Applications/ChessReview.app
 
 ### 복기 화면
 
-- **10단계 수 판정**: 명수 `!!` · 훌륭함 `!` · 최선 `★` · 아주 좋음 · 무난 · 이론수 `📖` · 부정확 `?!` · 실수 `?` · 기회 놓침 `✕` · 블런더 `??`. 판 위 배지, 현재 수 카드, 수 목록 색, 요약표가 모두 같은 색 체계를 쓴다.
+- **11단계 수 판정 (체스닷컴 스타일)**: 탁월함 `!!` · 유일수 `!` · 최선 `★` · 우수함 · 좋은 수 · 이론수 `📖` · 까다로움 `!?` · 부정확 `?!` · 실수 `?` · 놓침 `✕` · 블런더 `??`. 판 위 배지, 현재 수 카드, 수 목록 색, 요약표가 모두 같은 색 체계를 쓴다.
 - **한국어 코치 해설**: 지금 수가 왜 좋거나 나빴는지, 대신 둬야 했던 최선수와 이어지는 응징 수순을 풀어서 보여 준다. 최선수 버튼을 누르면 그 수를 대신 둬 보고 이어지는 수순을 따라갈 수 있다.
 - **오프닝 표시**: Lichess ECO 오프닝 DB로 오프닝 이름과 ECO 코드를 찾고, 이론 범위 안의 수는 `이론수`로 판정한다.
 - 판에서 기물을 직접 옮길 수 있다(끌어다 놓기, 또는 기물 → 칸 차례로 누르기). 본 기보와 다른 수를 두면 변화수로 갈라지고, 그 포지션을 엔진이 바로 평가한다.
@@ -70,8 +70,8 @@ open ~/Applications/ChessReview.app
 - **판 뒤집기**: ⇅ 버튼이나 F 키.
 - **자동 재생**: ⏯ 버튼이나 Space 키로 수를 자동으로 넘긴다.
 - **평가 막대와 승률 그래프**: 평가 막대에 백 승률이 보이고, 그래프에 마우스를 올리면 그 수의 평가가 뜬다. 실수 지점이 색으로 표시되고 클릭하면 그 수로 간다.
-- **요약 탭**: 백·흑의 정확도, 예상 레이팅, ACPL, 오프닝/미들게임/엔드게임 국면별 정확도, 10단계 판정 분포표, 핵심 순간을 모아 보여 준다. 예상 레이팅은 정확도와 실수 규모로 계산한 참고용 추정치다.
-- **실수 훈련 탭**: 실수·기회 놓침·블런더로 판정된 수만 모아 다시 둬 보는 훈련을 한다. 전체/백/흑 중 고르고, 판에서 직접 수를 두거나 `힌트`(출발 칸 강조), `정답 보기`, `다시 시도`, `다음 실수`를 쓴다. 정답을 맞히면 다음 문제로 넘어가고 진행률을 보여 준다.
+- **요약 탭**: 백·흑의 정확도, 예상 레이팅, ACPL, 오프닝/미들게임/엔드게임 국면별 정확도, 11단계 판정 분포표, 핵심 순간을 모아 보여 준다. 예상 레이팅은 정확도와 실수 규모로 계산한 참고용 추정치다.
+- **실수 훈련 탭**: 실수·놓침·블런더로 판정된 수만 모아 다시 둬 보는 훈련을 한다. 전체/백/흑 중 고르고, 판에서 직접 수를 두거나 `힌트`(출발 칸 강조), `정답 보기`, `다시 시도`, `다음 실수`를 쓴다. 정답을 맞히면 다음 문제로 넘어가고 진행률을 보여 준다.
 - **내보내기**: 요약 탭에서 주석 PGN 복사·PGN 저장, 현재 FEN 복사, Lichess 분석 열기를 할 수 있다.
 
 ### 설정과 단축키
@@ -101,15 +101,16 @@ open ~/Applications/ChessReview.app
 
 | 판정 | 표시 | 기준 |
 | --- | --- | --- |
-| 명수 | `!!` | 기물을 내주는 희생으로도 승세를 지키는 최선급 수 |
-| 훌륭함 | `!` | 2순위 수와 차이가 큰 결정적 최선수 |
+| 탁월함 | `!!` | 기물을 내주는 희생으로도 승세를 지키는 최선급 수 |
+| 유일수 | `!` | 2순위 수와 차이가 큰 결정적 최선수 |
 | 최선 | `★` | 엔진 1순위와 같은 수(또는 하락 0) |
-| 아주 좋음 | | 승률 하락 2%p 미만 |
-| 무난 | | 승률 하락 2%p 이상 5%p 미만 |
+| 우수함 | | 승률 하락 2%p 미만 |
+| 좋은 수 | | 승률 하락 2%p 이상 5%p 미만 |
 | 이론수 | `📖` | 오프닝 DB 범위 안의 정석 수 |
+| 까다로움 | `!?` | 승률 하락 9%p 미만이면서 상대 2순위와 차이가 12%p 이상인 압박 수 |
 | 부정확 | `?!` | 승률 하락 5%p 이상 |
 | 실수 | `?` | 승률 하락 10%p 이상 |
-| 기회 놓침 | `✕` | 상대 실수나 유리한 국면에서 승기를 놓친 수 |
+| 놓침 | `✕` | 상대 실수나 유리한 국면에서 승기를 놓친 수 |
 | 블런더 | `??` | 승률 하락 20%p 이상, 또는 메이트 허용 |
 
 - 분석은 전체를 먼저 훑고, 실수로 보이는 수의 앞뒤 포지션은 더 깊게 다시 본다. 깊이는 설정에서 빠르게·표준·깊게 중 고를 수 있다.
@@ -122,7 +123,7 @@ open ~/Applications/ChessReview.app
 | `extension/` | 확장 본체. Safari 프로젝트가 이 폴더를 그대로 참조한다 |
 | `extension/content.js` | chess.com 페이지에서 게임 종료를 감지하고 기보를 받는다. 사이트에 기대는 코드는 전부 여기 |
 | `extension/panel/` | 분석 화면. 확장 없이 일반 웹페이지로도 열린다 |
-| `extension/panel/analysis.js` | 기보 파싱, 승률 변환, 10단계 수 판정, 2단계 분석, 국면 구분, 요약 통계 |
+| `extension/panel/analysis.js` | 기보 파싱, 승률 변환, 11단계 수 판정, 2단계 분석, 국면 구분, 요약 통계 |
 | `extension/panel/board.js` | 체스판 그리기, 기물 이동, 승격 선택, 화살표·표시, 체크·힌트 강조 |
 | `extension/panel/coach.js` | 한국어 코치 해설과 응징 수순 |
 | `extension/panel/openings.js` | Lichess ECO 오프닝 DB (CC0) |
