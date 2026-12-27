@@ -75,14 +75,18 @@ const formatWhen = (ms) => {
 // ---------- 설정 ----------
 
 const THEME_KEY = 'chess-review-theme';
+const LAYOUT_KEY = 'chess-review-layout';
 const DEPTH_KEY = 'chess-review-depth';
 const LINES_KEY = 'chess-review-lines';
 const SOUND_KEY = 'chess-review-sound';
 const ARROWS_KEY = 'chess-review-arrows';
 const THEMES = ['classic', 'wood', 'blue', 'slate'];
+const LAYOUTS = ['auto', 'mobile', 'tablet', 'desktop'];
 
 let theme = readStore(THEME_KEY, 'classic');
 if (!THEMES.includes(theme)) theme = 'classic';
+let layoutMode = readStore(LAYOUT_KEY, 'auto');
+if (!LAYOUTS.includes(layoutMode)) layoutMode = 'auto';
 let depthPreset = readStore(DEPTH_KEY, 'standard');
 if (!DEPTH_PRESETS[depthPreset]) depthPreset = 'standard';
 let liveLines = Number(readStore(LINES_KEY, '3'));
@@ -138,6 +142,22 @@ function setTheme(name) {
   theme = THEMES.includes(name) ? name : 'classic';
   writeStore(THEME_KEY, theme);
   paintTheme();
+}
+
+function paintLayout() {
+  document.body.dataset.layout = layoutMode;
+  document.querySelectorAll('#layoutGroup .seg-opt').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.layout === layoutMode);
+  });
+}
+function setLayout(mode) {
+  layoutMode = LAYOUTS.includes(mode) ? mode : 'auto';
+  writeStore(LAYOUT_KEY, layoutMode);
+  paintLayout();
+  if (state.game) {
+    boardKey = '';
+    scheduleRender();
+  }
 }
 
 function paintDepth() {
@@ -1832,6 +1852,9 @@ document.addEventListener('click', (e) => {
 document.querySelectorAll('.theme-swatch').forEach((btn) => {
   btn.addEventListener('click', () => setTheme(btn.dataset.theme));
 });
+document.querySelectorAll('#layoutGroup .seg-opt').forEach((btn) => {
+  btn.addEventListener('click', () => setLayout(btn.dataset.layout));
+});
 document.querySelectorAll('#depthGroup .seg-opt').forEach((btn) => {
   btn.addEventListener('click', () => setDepth(btn.dataset.depth));
 });
@@ -2007,6 +2030,7 @@ document.addEventListener('keydown', (e) => {
 
 // 초기 설정 반영
 paintTheme();
+paintLayout();
 paintDepth();
 paintLines();
 renderSoundBtn();

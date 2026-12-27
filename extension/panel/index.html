@@ -2,11 +2,11 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>체스 복기</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-theme="classic">
+<body data-theme="classic" data-layout="auto">
 <main id="app">
   <header class="top">
     <h1>체스 복기 <span class="ver">v0.3</span></h1>
@@ -34,6 +34,15 @@
           <button type="button" class="theme-swatch" data-theme="slate" title="슬레이트" aria-label="슬레이트 테마">
             <span class="swatch"><i></i><i></i><i></i><i></i></span><span>슬레이트</span>
           </button>
+        </div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">화면 비율</div>
+        <div id="layoutGroup" class="seg-group">
+          <button type="button" class="seg-opt active" data-layout="auto">자동</button>
+          <button type="button" class="seg-opt" data-layout="mobile">모바일</button>
+          <button type="button" class="seg-opt" data-layout="tablet">태블릿</button>
+          <button type="button" class="seg-opt" data-layout="desktop">데스크톱</button>
         </div>
       </div>
       <div class="set-group">
