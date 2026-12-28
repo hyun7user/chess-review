@@ -213,21 +213,84 @@ function isNum(v) {
   return v !== null && v !== undefined && Number.isFinite(Number(v));
 }
 
-function chesuniHeadline(persona, cls, info, openingName) {
+
+function pick(pool, ply) {
+  return pool[Math.abs(Number(ply) || 0) % pool.length];
+}
+
+const BANMAL_RULES = [
+  [/강제 체크메이트(\(M\d+\))?를 허용했습니다\./g, '강제 체크메이트$1를 내줘버렸어.'],
+  [/지키고 룩을 전개했습니다\./g, '지키고 룩까지 꺼냈어.'],
+  [/승격시켜 전력을 높였습니다\./g, '승격시켜서 화력을 확 올렸어.'],
+  [/승격시켰습니다\./g, '승격시켰어.'],
+  [/떨어졌습니다/g, '떨어졌어'],
+  [/하락했습니다/g, '떨어졌어'],
+  [/놓쳤습니다/g, '놓쳤어'],
+  [/있었습니다/g, '있었어'],
+  [/있습니다/g, '있어'],
+  [/못했습니다/g, '못했어'],
+  [/무너졌습니다/g, '무너졌어'],
+  [/걸었습니다/g, '걸었어'],
+  [/포획했습니다/g, '잡았어'],
+  [/유지했습니다/g, '지켰어'],
+  [/붙잡았습니다/g, '붙잡았어'],
+  [/허용했습니다/g, '허용했어'],
+  [/예상됩니다/g, '나올 각이야'],
+  [/완성됩니다/g, '끝나'],
+  [/이어집니다/g, '이어져'],
+  [/이어갑니다/g, '이어가는 중이야'],
+  [/만듭니다/g, '만들어'],
+  [/취합니다/g, '챙겨'],
+  [/압박합니다/g, '압박해'],
+  [/강제합니다/g, '강제해'],
+  [/이끕니다/g, '이끌어'],
+  [/수순이었습니다/g, '수순이었어'],
+  [/수였습니다/g, '수였어'],
+  [/한 수입니다/g, '한 수야'],
+  [/수입니다/g, '수야'],
+  [/최선 응수는 ([^\s.]+)입니다\./g, '최선 응수는 $1 쪽이야.'],
+  [/입니다\./g, '이야.'],
+  [/했습니다\./g, '했어.'],
+  [/였습니다\./g, '였어.'],
+  [/였습니다/g, '였어'],
+  [/습니다\./g, '어.'],
+];
+
+export function toBanmal(text) {
+  let out = String(text || '');
+  for (const [re, rep] of BANMAL_RULES) out = out.replace(re, rep);
+  return out;
+}
+
+function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
   const spicy = persona === 'chesuni-spicy';
   const c = String(cls || 'good').toLowerCase();
   const egg = openingEasterEgg(openingName);
+  const p = Number(ply) || 0;
 
   if (info.isStalemate) {
     return spicy
-      ? '어, 스테일메이트! 이긴 판을 비겨버리네?'
-      : '어어, 스테일메이트로 무승부가 됐어요!';
+      ? pick([
+          '어… 스테일메이트 ㅋ 다 이긴 판을 비겨버리네? 이게 진짜 예술이지',
+          '스테일메이트?! 상대 킹 감금해놓고 굶겨 비기기 신공이야 뭐야',
+        ], p)
+      : pick([
+          '어어, 스테일메이트네! 상대 킹 갈 데가 없어서 비겨버렸어',
+          '헉 스테일메이트야! 아쉽지만 무승부로 마무리됐네',
+        ], p);
   }
 
   if (info.deliveredMate) {
     return spicy
-      ? '체크메이트 ㅋ 깔끔하게 컷~'
-      : '체크메이트! 축하해요, 정말 깔끔하게 마무리했어요!';
+      ? pick([
+          '체크메이트 ㅋ 깔끔하게 컷~ 오늘 저녁은 치킨 시켜 먹어라',
+          '체크메이트! 정장 다려온 보람 있네, 아주 야무지게 접었어',
+          'GG ㅋ 상대 지금 마우스 집어던지는 소리 여기까지 들린다',
+        ], p)
+      : pick([
+          '체크메이트! 와 진짜 깔끔하게 마무리했네, 축하해!',
+          '메이트 성공! 정장 입고 박수 쳐줄게, 완전 멋졌어!',
+        ], p);
   }
 
   switch (c) {
@@ -235,160 +298,213 @@ function chesuniHeadline(persona, cls, info, openingName) {
       const sac = info.sacKo || '';
       if (info.sacType === 'r' || sac === '룩') {
         return spicy
-          ? '더 룩!! 룩을 그냥 던져버리네?! 낭만 지렸다!'
-          : '와 쩔어요! 룩을 희생하는 진짜 탁월한 수예요!';
+          ? pick([
+              '더 룩!! 아니 룩을 그냥 팁으로 던져주네? 낭만 치사량 초과다',
+              '더 룩!! 정장 꺼내 입었다, 방금 수 보고 칼슨도 의자 부쉈을 듯',
+            ], p)
+          : pick([
+              '더 룩!! 와 룩을 과감하게 던지네? 진짜 멋있는 탁월함이야!',
+              '우와 룩 희생?! 정장 입고 엄지 척 올려줄게, 낭만 넘친다!',
+            ], p);
       }
       if (info.sacType === 'q' || sac === '퀸') {
         return spicy
-          ? '잠깐, 퀸을 희생했다고? 와, 오늘 폼 미쳤네!'
-          : '잠깐, 퀸을 희생했다고요? 대단해요, 완전 탁월해요!';
+          ? pick([
+              '잠깐, 퀸을 버렸다고?! 너 지금 뇌에 스톡피쉬 19 박아놨지, 불어',
+              '퀸을 공짜 뷔페처럼 던지는데 그게 정답이네? 오늘 폼 미쳤다',
+            ], p)
+          : pick([
+              '잠깐, 퀸을 희생한 거야?! 대박, 오늘 손이 완전 신들렸네!',
+              '와 퀸 희생 탁월함! 이건 두고두고 자랑해도 되겠다!',
+            ], p);
       }
       if (sac) {
         return spicy
-          ? `와 미쳤다! ${josa(sac, '을', '를')} 그냥 던져버리네? 이게 고수지!`
-          : `와 쩔어요! ${sac} 희생! 정말 멋진 전술이에요!`;
+          ? pick([
+              `와 미쳤다, ${josa(sac, '을', '를')} 길바닥에 던지는데 그게 정답이네?`,
+              `${josa(sac, '을', '를')} 던지고 웃네… 오늘 그랜드마스터 체험판 켰냐?`,
+            ], p)
+          : pick([
+              `와 쩔어! ${sac} 희생하는 진짜 멋진 탁월한 수야!`,
+              `우와 ${josa(sac, '을', '를')} 던지는 전술을 봤네! 완전 고수 같다!`,
+            ], p);
       }
       return spicy
-        ? '와 미쳤다! 이건 진짜 반박 불가 탁월함이네!'
-        : '와 쩔어요! 진짜 탁월한 수예요!';
+        ? pick([
+            '와 미쳤다! 방금 수 한 번 더 보려고 안경 새로 맞추고 왔다',
+            '이건 반박 불가 탁월함이지, 정장 입은 보람이 있네',
+          ], p)
+        : pick([
+            '와 쩔어! 교과서에 박제해도 될 만한 탁월한 수야!',
+            '대박, 이 국면에서 이런 탁월한 수를 찾아내네!',
+          ], p);
     }
     case 'great':
       return spicy
-        ? '유일수 정확하게 꽂았네! 이거 하나만 살았어.'
-        : '이 국면에서 딱 하나뿐인 유일수를 정확히 찾아냈어요!';
+        ? pick([
+            '어 이걸 찾네? 여기 외나무다리라 삐끗하면 바로 나락이었거든',
+            '딱 하나 남은 탈출구를 귀신같이 뚫었네, 오늘 촉 좀 도른 듯',
+            '유일수 꽂았네! 못 봤으면 지금쯤 먼지옷 입고 울고 있었음',
+          ], p)
+        : pick([
+            '오, 딱 하나뿐인 유일수를 정확하게 찾아냈어! 대단한데?',
+            '여기 엄청 좁은 길이었는데 기가 막히게 살려냈네!',
+            '유일수 적중! 이런 순간에 실력이 확 티 나지',
+          ], p);
     case 'best':
       return spicy
-        ? '깔끔하게 최선! 오늘 엔진 빙의라도 했어?'
-        : '엔진이 추천한 최선수예요! 아주 깔끔해요.';
+        ? pick([
+            '깔끔하게 최선! 오늘 손가락에 엔진 빙의라도 했냐?',
+            '오~ 정확하네, 방금 수는 인정해 줄게. 엄지척 받아가',
+            '엔진이랑 텔레파시 통했어? 소름 돋게 똑같이 두네',
+            '군더더기 1도 없는 최선, 이 맛에 복기 구경하지~',
+          ], p)
+        : pick([
+            '딱 최선수야! 엄지척! 흐름이 아주 깔끔하네',
+            '정확한 최선이야! 지금 집중력 진짜 좋은데?',
+            '오 엔진 픽 그대로 뒀네! 아주 탄탄해',
+            '깔끔하게 최선! 이 기세 그대로 밀고 가자',
+          ], p);
     case 'excellent':
       return spicy
-        ? '오, 꽤 치는데? 거의 최선급이야.'
-        : '최선에 거의 근접한 아주 탄탄한 수예요.';
+        ? pick([
+            '오 좀 치는데? 최선이랑 종이 한 장 차이야',
+            '꽤 날카로운데? 상대 지금 땀 뻘뻘 흘리는 소리 들림',
+            '나쁘지 않아~ 아니 솔직히 좀 잘 뒀어, 살짝 인정',
+          ], p)
+        : pick([
+            '최선에 거의 붙는 아주 좋은 수야! 잘 두고 있어',
+            '오 탄탄한데? 흐름 놓치지 않고 잘 이어갔어',
+            '좋아 좋아, 거의 최선급으로 깔끔하게 뒀네',
+          ], p);
     case 'good':
       return spicy
-        ? '나쁘지 않은 좋은 수야. 아직 큰 사고는 없네.'
-        : '무난하고 안정적으로 국면을 잘 이어가고 있어요.';
+        ? pick([
+            '무난~ 아직 대형 사고 안 친 것만으로도 장하다',
+            '음, 평화롭네. 턱 괴고 구경할 만한 무난한 수야',
+            '안정적으로 잘 넘겼어. 폭풍 전야만 아니면 좋겠는데~',
+          ], p)
+        : pick([
+            '무난하고 안정적으로 잘 이어가고 있어!',
+            '괜찮은 좋은 수야, 차분하게 잘 풀어가네',
+            '좋아, 큰 무리 없이 깔끔하게 넘겼어',
+          ], p);
     case 'book':
       if (egg) {
         return spicy
-          ? `어, ${egg.ko}? 난 ${egg.ko} 좋은데~`
-          : `오, ${egg.ko} 정석이네요! 난 ${egg.ko} 좋은데~`;
+          ? pick([
+              `어 ${egg.ko}? 난 ${egg.ko} 좋은데~ 국밥처럼 든든하게 가자고`,
+              `${egg.ko} 등판! 돋보기 댈 것도 없이 익숙한 그 맛이지`,
+              `오 ${egg.ko} 꺼냈네? 난 ${egg.ko} 좋아, 언제부터 뇌절 오나 구경한다`,
+            ], p)
+          : pick([
+              `오 ${egg.ko} 정석이네! 난 ${egg.ko} 좋은데~ 차분하게 풀어보자`,
+              `${egg.ko} 나왔네! 탐정 돋보기 들고 같이 정석 따라가 보자`,
+            ], p);
       }
       return spicy
-        ? '정석 이론 구간이야. 아직은 책 보고 두는 느낌이네!'
-        : '정석 이론대로 아주 깔끔하게 전개하고 있어요.';
+        ? pick([
+            '돋보기 꺼냈다~ 아직은 교과서 1페이지 구간이야',
+            '정석 구간이네. 외운 티 좀 나는데? 슬슬 네 진짜 실력 나올 타이밍이다',
+            '오프닝 책 그대로네~ 여기까진 나도 눈 감고 둔다 ㅋ',
+          ], p)
+        : pick([
+            '정석 이론 구간이야! 아직은 책대로 깔끔하게 가는 중',
+            '탐정 모드 온~ 오프닝 정석대로 아주 잘 전개하고 있어',
+            '정석 라인 잘 밟고 있네! 준비 꽤 했나 본데?',
+          ], p);
     case 'tricky':
       return spicy
-        ? '최선은 아닌데 상대 입장에선 진짜 까다롭겠는데? 함정 잘 팠다!'
-        : '최선은 아니지만 상대가 막기 꽤 까다로운 수예요!';
+        ? pick([
+            '엔진 1픽은 아닌데 상대 입장에선 개킹받겠다 ㅋ 함정 잘 팠네',
+            '야비하게 잘 비틀었네~ 상대 시간 없으면 바로 낚일 각이야',
+            '허접인 척 떡밥 던졌네? 이런 사파 체스 은근 재밌단 말이지',
+          ], p)
+        : pick([
+            '최선은 아니어도 상대가 막기 꽤 까다로운 수야! 센스 있네',
+            '오, 은근히 함정 잘 팠는데? 상대가 잠깐 당황했겠다',
+            '까다롭게 잘 흔들었어! 실전에선 이런 수가 꽤 잘 먹히지',
+          ], p);
     case 'inaccuracy':
       return spicy
-        ? '어라? 거기서 그 수는 살짝 삐끗했는데? 좀 아쉽다.'
-        : '아까워요! 조금 아쉬운 부정확한 수예요.';
+        ? pick([
+            '어라? 방금 살짝 삐끗했는데? 넥타이 좀 풀어야겠다',
+            '허접까진 아니고 반허접? 방금 수 살짝 느슨했다',
+            '음… 망한 건 아닌데 더 매운 수가 있었거든, 좀 아쉽네',
+          ], p)
+        : pick([
+            '어라, 살짝 아쉽네! 조금 더 탄탄한 수가 있었어',
+            '살짝 삐끗했어~ 그래도 아직 충분히 만회할 만해',
+            '음, 나쁘진 않은데 더 좋은 대안이 숨어 있었네',
+          ], p);
     case 'mistake':
       return spicy
-        ? '으악, 이건 좀 크다! 눈치 보지 말고 최선수 뒀어야지!'
-        : '앗, 흐름이 기우는 실수예요. 상대 응수를 조심해야 해요.';
+        ? pick([
+            '으악 이건 좀 아픈데? 눈치 보지 말고 최선수 뒀어야지!',
+            '잠깐, 방금 마우스에 고양이라도 올라갔어? 흐름 확 기울었잖아',
+            '어이구 손이 미끄러졌냐? 상대한테 밥상을 차려줘 버렸네',
+          ], p)
+        : pick([
+            '앗, 이건 좀 아쉬운 실수야! 흐름이 살짝 넘어갔네',
+            '어어 잠깐 흔들렸어! 상대 응수를 좀 조심해야겠다',
+            '으악 실수 나왔다! 넥타이 풀고 어디가 꼬였는지 같이 보자',
+          ], p);
     case 'miss':
       if (info.missedMate) {
         return spicy
-          ? '아까워! 체크메이트 기회를 왜 놓쳐?'
-          : '아까워요! 승기를 잡을 수 있는 체크메이트 기회를 놓쳤어요.';
+          ? pick([
+              '야!! 눈앞에 체크메이트가 춤추고 있었는데 그걸 지나쳐?!',
+              '체크메이트를 그냥 걸어서 지나갔네… 상대 지금 로또 맞은 기분일 듯',
+            ], p)
+          : pick([
+              '아까워! 눈앞에 체크메이트 기회가 있었는데 아쉽게 지나쳤네',
+              '헉 체크메이트 찬스였어! 다음엔 꼭 잡아내자',
+            ], p);
       }
       return spicy
-        ? '아까워! 상대가 떠먹여 준 기회를 왜 놓쳐?'
-        : '아까워요! 좋은 기회를 놓쳤어요.';
+        ? pick([
+            '아까워!! 상대가 숟가락으로 떠먹여 준 걸 왜 뱉어?!',
+            '방금 결정타 꽂을 찬스였는데… 이 좋은 걸 그냥 흘려보내네',
+          ], p)
+        : pick([
+            '아까워! 승기를 확 잡을 수 있는 좋은 기회였는데 놓쳤네',
+            '조금만 더 봤으면 대박이었을 텐데 아쉽다!',
+          ], p);
     case 'blunder':
       if (info.allowedMate) {
         return spicy
-          ? '야 김체붕!! 방금 뭐 둔 거야?! 체평 나오는 소리 들린다!!'
-          : '큰일 났어요! 상대에게 강제 체크메이트를 허용했어요.';
+          ? pick([
+              '야 김체붕!! 상대한테 체크메이트 고속도로를 깔아줬잖아!! 먼지 뒤집어썼다!!',
+              '반박하지 마, 이것이 체평이다… 강제 메이트 대참사 났잖아!!',
+            ], p)
+          : pick([
+              '으아아 먼지 뒤집어썼잖아! 상대한테 강제 메이트를 내줘버렸어',
+              '헉 큰일 났다! 방금 수로 메이트 길이 확 열려버렸네',
+            ], p);
       }
       return spicy
-        ? '야 김체붕!! 방금 뭐 둔 거야?! 체평 나오는 소리 들린다!!'
-        : '앗, 이건 너무 치명적인 블런더예요! 다음엔 꼭 조심해요.';
+        ? pick([
+            '야 김체붕!! 방금 뭐 둔 거야?! 나까지 탈탈 털려서 옷에 먼지 다 묻었잖아!!',
+            '아니 기물을 그냥 자선 기부하네?! 체평 나오는 소리 우주까지 들린다!!',
+            '어어 그걸 냅다 던져?! 지금 내 멘탈이랑 옷이랑 같이 너덜너덜해졌어!!',
+          ], p)
+        : pick([
+            '으아아 탈탈 털렸다! 승부가 확 기우는 치명적인 블런더야',
+            '헉 이건 좀 많이 아픈 블런더네… 옷에 먼지 털고 다음 판엔 안 당하자',
+            '어어 방금 건 너무 컸어! 어디서 놓쳤는지 바로 짚고 넘어가자',
+          ], p);
     default:
       return spicy
-        ? '나쁘지 않은 좋은 수야. 아직 큰 사고는 없네.'
-        : '국면을 안정적으로 이어가는 좋은 수예요.';
-  }
-}
-
-function chesuniReaction(persona, cls, info, openingName) {
-  const spicy = persona === 'chesuni-spicy';
-  const c = String(cls || 'good').toLowerCase();
-  const egg = openingEasterEgg(openingName);
-
-  if (info.isStalemate) {
-    return spicy
-      ? '어, 스테일메이트! 이긴 판을 비겨버리네?'
-      : '어어, 스테일메이트로 무승부가 됐어요!';
-  }
-  if (info.deliveredMate) {
-    return spicy
-      ? '체크메이트 ㅋ 깔끔하게 컷~ 수고했어!'
-      : '체크메이트! 축하해요, 정말 깔끔하게 마무리했어요!';
-  }
-
-  switch (c) {
-    case 'brilliant':
-      return spicy
-        ? '와 미쳤다! 이런 수는 판을 뒤집어 놓는 진짜 낭만이지.'
-        : '와 쩔어요! 이런 수는 진짜 교과서에 남겨도 될 만해요.';
-    case 'great':
-      return spicy
-        ? '이걸 찾아낸다고? 한 끗 차이에서 살아남은 느낌이네.'
-        : '유일수를 정확히 짚었어요! 이런 순간이 진짜 실력이죠.';
-    case 'best':
-      return spicy
-        ? '이거 엔진이랑 싱크로율 장난 아닌데? 깔끔하게 최선!'
-        : '딱 엔진이 가리킨 최선수예요. 믿음직스럽네요.';
-    case 'excellent':
-      return spicy
-        ? '꽤 치는데? 흐름 놓치지 않고 잘 갔어.'
-        : '최선에 거의 붙는 아주 좋은 수예요.';
-    case 'good':
-      return spicy
-        ? '나쁘지 않아. 아직 큰 사고는 없네.'
-        : '무난하게 잘 이어가고 있어요.';
-    case 'book':
-      if (egg) {
-        return spicy
-          ? `어, ${egg.ko}? 난 ${egg.ko} 좋은데~ 책대로만 두다간 한 방 맞을 수도 있지.`
-          : `난 ${egg.ko} 좋은데~ 정석대로 차분하게 전개해 봐요.`;
-      }
-      return spicy
-        ? '아직은 책 보고 두는 느낌이네. 정석 구간이야.'
-        : '정석 이론 구간이에요. 차분하게 전개해 봐요.';
-    case 'tricky':
-      return spicy
-        ? '함정 잘 팠네. 상대가 정확히 못 막으면 바로 흔들려.'
-        : '최선은 아니어도 상대가 꽤 까다로워할 수예요.';
-    case 'inaccuracy':
-      return spicy
-        ? '어라? 거기서 그 수는 살짝 삐끗했는데~'
-        : '아까워요! 조금 더 탄탄한 수가 있었어요.';
-    case 'mistake':
-      return spicy
-        ? '으악, 이건 좀 크다! 눈치 보지 말고 최선수 뒀어야지.'
-        : '앗, 흐름이 기우는 실수예요. 다음엔 더 조심해 봐요.';
-    case 'miss':
-      return spicy
-        ? '아까워! 떠먹여 준 기회를 왜 놓쳐?'
-        : '아까워요! 좋은 기회를 그냥 흘려보냈어요.';
-    case 'blunder':
-      if (info.allowedMate) {
-        return spicy
-          ? '야 김체붕!! 방금 뭐 둔 거야?! 체평 나오는 소리 들린다!!'
-          : '큰일 났어요! 상대에게 체크메이트를 허용했어요.';
-      }
-      return spicy
-        ? '야 김체붕!! 방금 뭐 둔 거야?! 체평 나오는 소리 들린다!!'
-        : '큰일 났어요! 이 수는 너무 치명적이에요.';
-    default:
-      return spicy
-        ? '나쁘지 않아. 아직 큰 사고는 없네.'
-        : '무난하게 잘 이어가고 있어요.';
+        ? pick([
+            '무난~ 아직 대형 사고 안 친 것만으로도 장하다',
+            '음, 평화롭네. 턱 괴고 구경할 만한 무난한 수야',
+            '안정적으로 잘 넘겼어. 폭풍 전야만 아니면 좋겠는데~',
+          ], p)
+        : pick([
+            '무난하고 안정적으로 잘 이어가고 있어!',
+            '괜찮은 좋은 수야, 차분하게 잘 풀어가네',
+            '좋아, 큰 무리 없이 깔끔하게 넘겼어',
+          ], p);
   }
 }
 
@@ -401,20 +517,20 @@ function fallbackFacts(cls, info) {
     const before = Math.round(Number(info.before));
     const after = Math.round(Number(info.after));
     const drop = Math.max(0, before - after);
-    if (drop >= 5) parts.push(`승률이 ${before}%에서 ${after}%로 떨어졌습니다 (-${Math.round(drop)}%p).`);
+    if (drop >= 5) parts.push(`승률이 ${before}%에서 ${after}%로 떨어졌어 (-${Math.round(drop)}%p).`);
   }
-  if (info.missedMate) parts.push('직전 국면의 강제 체크메이트 기회를 놓쳤습니다.');
-  if (info.allowedMate) parts.push('상대에게 강제 체크메이트를 허용했습니다.');
+  if (info.missedMate) parts.push('직전 국면의 강제 체크메이트 기회를 놓쳤어.');
+  if (info.allowedMate) parts.push('상대에게 강제 체크메이트를 내줘버렸어.');
   if (bad && info.refutation?.san) {
-    parts.push(`상대의 최선 응수는 ${info.refutation.san}입니다.`);
+    parts.push(`상대 최선 응수는 ${info.refutation.san} 쪽이야.`);
     if (Array.isArray(info.refutation.line) && info.refutation.line.length >= 2) {
-      parts.push(`이어서 ${info.refutation.line.slice(1).join(' ')} 수순이 예상됩니다.`);
+      parts.push(`이어서 ${info.refutation.line.slice(1).join(' ')} 수순이 나올 각이야.`);
     }
   }
   if (info.bestAlt?.san) {
-    parts.push(`가장 좋은 대안은 ${info.bestAlt.san} 수였습니다.`);
+    parts.push(`대신 ${info.bestAlt.san} 두는 게 훨씬 나았어.`);
   }
-  if (info.sacKo) parts.push(`${josa(info.sacKo, '을', '를')} 희생하는 수입니다.`);
+  if (info.sacKo) parts.push(`${josa(info.sacKo, '을', '를')} 희생하는 수야.`);
   return parts.join(' ');
 }
 
@@ -429,14 +545,14 @@ function ensureFacts(explanation, cls, info) {
     const after = Math.round(Number(info.after));
     const drop = Math.max(0, before - after);
     if (drop >= 5 && !text.includes(`${after}%`) && !text.includes(`${Math.round(drop)}%p`)) {
-      extra.push(`승률이 ${before}%에서 ${after}%로 떨어졌습니다 (-${Math.round(drop)}%p).`);
+      extra.push(`승률이 ${before}%에서 ${after}%로 떨어졌어 (-${Math.round(drop)}%p).`);
     }
   }
   if (bad && info.refutation?.san && !text.includes(info.refutation.san)) {
-    extra.push(`상대의 최선 응수는 ${info.refutation.san}입니다.`);
+    extra.push(`상대 최선 응수는 ${info.refutation.san} 쪽이야.`);
   }
   if (info.bestAlt?.san && !text.includes(info.bestAlt.san)) {
-    extra.push(`가장 좋은 대안은 ${info.bestAlt.san} 수였습니다.`);
+    extra.push(`대신 ${info.bestAlt.san} 두는 게 훨씬 나았어.`);
   }
   if (extra.length) text = text ? `${text} ${extra.join(' ')}` : extra.join(' ');
   return text;
@@ -446,16 +562,13 @@ export function personaCopy(persona, cls, info = {}, openingName = '', baseExpla
   if (!isChesuni(persona)) return null;
   const i = info && typeof info === 'object' ? info : {};
   const c = String(cls || 'good').toLowerCase();
-  const headline = chesuniHeadline(persona, c, i, openingName);
-  const rawReaction = chesuniReaction(persona, c, i, openingName);
-  const reaction = rawReaction === headline || i.allowedMate ? '' : rawReaction;
+  const headline = chesuniHeadline(persona, c, i, openingName, ply);
   const baseFacts = String(baseExplanation || '').trim() || fallbackFacts(c, i);
-  const facts = ensureFacts(baseFacts, c, i);
-  const explanation = [reaction, facts].filter(Boolean).join(' ').trim();
+  const facts = ensureFacts(toBanmal(baseFacts), c, i);
 
   return {
     headline,
-    explanation,
+    explanation: facts,
     mood: moodFor(c, i),
   };
 }
@@ -471,36 +584,36 @@ export function trainerCopy(persona, kind, vars = {}) {
     case 'prompt':
       return {
         text: spicy
-          ? '자, 이 국면 최선수 한번 찾아봐! 어디 한번 보여줘!'
-          : '이 국면에서 최선의 수를 찾아볼까요?',
+          ? '자, 이 국면 최선수 한번 찾아봐! 또 허접 수 두나 지켜본다 ㅋ'
+          : '자, 여기서 더 좋은 수 한번 찾아보자! 너라면 금방 찾을걸?',
         mood: 'smug',
       };
     case 'correct':
       return {
         text: spicy
-          ? '오, 정답! 이번엔 제대로 봤네! 역시 고수야.'
-          : '정답이에요! 역시 최선수를 딱 찾으시네요!',
+          ? '오 정답! 뇌에 기름칠 좀 했나 본데? 역시 볼 줄 아네'
+          : '정답! 딱 최선수 찾아냈네, 엄지척!',
         mood: 'happy',
       };
     case 'wrong':
       return {
         text: spicy
-          ? '가짠데요? 다시 한번 제대로 생각해 봐!'
-          : '앗, 아쉬워요! 다른 더 좋은 수를 찾아볼까요?',
+          ? '가짠데요? 다시 생각해 봐, 넥타이 풀기 전에'
+          : '앗, 그건 살짝 아쉬워! 다른 좋은 수 한번 더 찾아보자',
         mood: 'sweat',
       };
     case 'hint':
       return {
         text: spicy
-          ? `힌트 줄게, ${square ? square + ' 칸 ' : ''}기물부터 움직여 봐!`
-          : `여기를 한번 눈여겨보세요${square ? ' (' + square + ')' : ''}! 이 기물이 핵심이에요.`,
+          ? `힌트 준다~ 돋보기 대줄 테니까 ${square ? square + ' 칸 ' : ''}기물부터 노려봐!`
+          : `힌트! ${square ? square + ' 칸 ' : ''}기물을 한번 유심히 봐봐, 거기가 핵심이야!`,
         mood: 'book',
       };
     case 'done':
       return {
         text: spicy
-          ? '체크메이트 ㅋ 깔끔하게 컷~ 수고했어!'
-          : '체크메이트! 축하해요, 정말 깔끔하게 마무리했어요!',
+          ? '훈련 끝! ㅋ 깔끔하게 컷~ 이제 실전에서 먼지옷 입지 마라'
+          : '실수 훈련 끝! 깔끔하게 다 풀었네, 수고했어!',
         mood: 'brilliant',
       };
     default:

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import vm from 'node:vm';
 import { recentGames, recordGame, readAnalysis, clearGames, gameKey } from '../extension/panel/history.js';
 import { explainMove } from '../extension/panel/coach.js';
-import { avatarSvgDataUrl, trainerCopy } from '../extension/panel/personas.js';
+import { avatarSvgDataUrl, personaCopy, trainerCopy } from '../extension/panel/personas.js';
 import { MOODS, preloadAvatars } from '../extension/panel/avatar.js';
 import {
   canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
@@ -214,6 +214,36 @@ test('체순이 해설: 순한맛·매운맛 문구, 표정과 분석 사실 유
   assert.ok(spicyBad.explanation.includes('Qxf7#'));
   assert.ok(spicyBad.explanation.includes('g6'));
   assert.match(spicyBad.explanation, /승률이 .*%/);
+
+  // 순한맛·매운맛 모두 자연스러운 반말만 사용한다.
+  const polite = /합니다|습니다|입니다|예요|어요/;
+  for (const copy of [mildBook, spicyBook, mildSac, spicySac, mildBad, spicyBad]) {
+    assert.doesNotMatch(copy.headline, polite);
+    assert.doesNotMatch(copy.explanation, polite);
+  }
+  for (const persona of ['chesuni-mild', 'chesuni-spicy']) {
+    for (const kind of ['prompt', 'correct', 'wrong', 'hint', 'done']) {
+      const copy = trainerCopy(persona, kind, { square: 'e4' });
+      assert.ok(copy && copy.text.length > 0, `${persona} ${kind}`);
+      assert.doesNotMatch(copy.text, polite, `${persona} ${kind}`);
+    }
+  }
+
+  // 해설의 존댓말 사실 문장도 반말로 변환되고 수순·응징 SAN은 유지된다.
+  const banmalFacts = personaCopy(
+    'chesuni-spicy', 'best', {}, '', '가장 좋은 대안은 g6 수였습니다.', 1,
+  );
+  assert.equal(banmalFacts.explanation, '가장 좋은 대안은 g6 수였어.');
+  assert.match(banmalFacts.explanation, /g6/);
+
+  // 같은 판정이어도 ply에 따라 결정론적으로 바리에이션이 나온다.
+  for (const persona of ['chesuni-mild', 'chesuni-spicy']) {
+    const a = personaCopy(persona, 'best', {}, '', '', 0);
+    const b = personaCopy(persona, 'best', {}, '', '', 1);
+    const again = personaCopy(persona, 'best', {}, '', '', 0);
+    assert.notEqual(a.headline, b.headline, `${persona} variation`);
+    assert.equal(a.headline, again.headline, `${persona} deterministic`);
+  }
 
   // 기본 페르소나는 기존 문구를 그대로 유지한다.
   const base = explainMove(badGame, 6, badEvals, badJudged, null);
