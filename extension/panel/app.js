@@ -13,7 +13,8 @@ import { Engine, nullMoveFen } from './engine.js';
 import { Board } from './board.js';
 import { PIECES } from './pieces.js';
 import { parseGameLink, fetchGame, fetchRecentGames, LinkError } from './remote.js';
-import { PERSONAS, PERSONA_META, isChesuni, setAvatar } from './personas.js';
+import { PERSONAS, PERSONA_META, isChesuni } from './personas.js';
+import { createAvatarStage, preloadAvatars } from './avatar.js';
 
 const params = new URLSearchParams(location.search);
 const embedded = params.has('embed');
@@ -66,6 +67,7 @@ const el = (tag, cls, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
+const detailAvatar = createAvatarStage({ size: 'detail' });
 const formatResult = (result) => String(result || '').replace('1/2-1/2', '½-½');
 const formatWhen = (ms) => {
   if (!ms) return '';
@@ -98,6 +100,7 @@ let soundOn = readStore(SOUND_KEY, 'on') !== 'off';
 let arrowsOn = readStore(ARROWS_KEY, 'on') !== 'off';
 let persona = readStore(PERSONA_KEY, 'default');
 if (!PERSONAS.includes(persona)) persona = 'default';
+if (isChesuni(persona)) preloadAvatars();
 
 const board = new Board($('board'));
 const newEngine = () =>
@@ -162,6 +165,8 @@ function setPersona(name) {
   persona = PERSONAS.includes(name) ? name : 'default';
   writeStore(PERSONA_KEY, persona);
   paintPersona();
+  if (isChesuni(persona)) preloadAvatars();
+  else detailAvatar.reset();
   if (state.tab === 'train') syncTrainer();
   detailKey = '';
   if (state.game) scheduleRender();
@@ -1222,17 +1227,11 @@ function renderDetail() {
 
   if (isChesuni(persona)) {
     const wrap = el('div', 'coach-wrap');
-    const avatarBox = el('div', 'coach-avatar-box');
     const mood = coach.mood || 'smug';
-    const img = document.createElement('img');
-    const anim = mood === 'panic' || mood === 'sweat' ? ' anim-shake' : mood === 'happy' || mood === 'brilliant' ? ' anim-pop' : '';
-    img.className = `coach-avatar mood-${mood}${anim}`;
-    img.alt = '체순이';
-    setAvatar(img, mood);
-    avatarBox.append(img);
-    wrap.append(avatarBox);
+    detailAvatar.update(mood);
+    wrap.append(detailAvatar.el);
 
-    const bubble = el('div', 'coach-bubble');
+    const bubble = el('div', 'coach-bubble anim-bubble');
     const nameRow = el('div', 'coach-name-row');
     const name = el('span', 'coach-name', persona === 'chesuni-spicy' ? '체순이 · 매운맛' : '체순이');
     name.title = PERSONA_META[persona]?.label || persona;
@@ -1246,6 +1245,7 @@ function renderDetail() {
     wrap.append(bubble);
     box.append(wrap);
   } else {
+    detailAvatar.reset();
     const pCoach = el('p', 'coach');
     pCoach.append(el('strong', '', coach.headline || ''));
     box.append(pCoach);

@@ -1,5 +1,6 @@
 import { CLASS_INFO, TRAIN_CLASSES, uciLineToSan } from './analysis.js';
-import { isChesuni, setAvatar, trainerCopy } from './personas.js';
+import { isChesuni, trainerCopy } from './personas.js';
+import { createAvatarStage, preloadAvatars } from './avatar.js';
 
 const SIDES = [
   { id: 'all', label: '전체' },
@@ -31,6 +32,7 @@ export function createTrainer(containerEl, hooks = {}) {
   let correct = 0;
   const solvedSet = new Set();
   const doneSet = new Set();
+  const trainerAvatar = createAvatarStage({ size: 'trainer' });
 
   const getGame = () => hooks.getGame?.() || null;
   const getEvals = () => hooks.getEvals?.() || [];
@@ -177,6 +179,7 @@ export function createTrainer(containerEl, hooks = {}) {
     correct = 0;
     solvedSet.clear();
     doneSet.clear();
+    trainerAvatar.reset();
     if (containerEl) containerEl.replaceChildren();
   }
 
@@ -407,43 +410,25 @@ export function createTrainer(containerEl, hooks = {}) {
     return btn;
   }
 
-  function makeCoachAvatar(doc, mood) {
-    const box = doc.createElement('div');
-    box.className = 'coach-avatar-box';
-    const img = doc.createElement('img');
-    const m = mood || 'smug';
-    const anim = m === 'panic' || m === 'sweat' ? ' anim-shake' : m === 'happy' || m === 'brilliant' ? ' anim-pop' : '';
-    img.className = `coach-avatar mood-${m}${anim}`;
-    img.alt = '체순이';
-    setAvatar(img, m);
-    box.append(img);
-    return box;
-  }
-
   function buildCoachBlock(doc, persona) {
     let kind = 'prompt';
     let vars = {};
-    let mood = 'smug';
-    if (doneAll) {
-      kind = 'done';
-      mood = 'brilliant';
-    } else if (solved) {
-      kind = 'correct';
-      mood = 'happy';
-    } else if (feedback && !feedback.ok) {
-      kind = 'wrong';
-      mood = 'panic';
-    } else if (hint) {
+    if (doneAll) kind = 'done';
+    else if (solved) kind = 'correct';
+    else if (feedback && !feedback.ok) kind = 'wrong';
+    else if (hint) {
       kind = 'hint';
       vars = { square: hint };
-      mood = 'book';
     }
     const copy = trainerCopy(persona, kind, vars);
     if (!copy || revealed) return null;
 
+    const forceAnimate = kind !== 'prompt';
+    trainerAvatar.update(copy.mood, { forceAnimate });
+
     const wrap = doc.createElement('div');
     wrap.className = 'train-coach';
-    wrap.append(makeCoachAvatar(doc, mood));
+    wrap.append(trainerAvatar.el);
 
     const line = doc.createElement('div');
     line.className = 'train-coach-line';
@@ -509,9 +494,14 @@ export function createTrainer(containerEl, hooks = {}) {
     containerEl.append(bar);
 
     const persona = getPersona();
-    if (isChesuni(persona) && items.length) {
-      const coachBlock = buildCoachBlock(doc, persona);
-      if (coachBlock) containerEl.append(coachBlock);
+    if (isChesuni(persona)) {
+      preloadAvatars();
+      if (items.length) {
+        const coachBlock = buildCoachBlock(doc, persona);
+        if (coachBlock) containerEl.append(coachBlock);
+      }
+    } else {
+      trainerAvatar.reset();
     }
 
     if (!items.length) {

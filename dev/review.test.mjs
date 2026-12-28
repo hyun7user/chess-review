@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import vm from 'node:vm';
 import { recentGames, recordGame, readAnalysis, clearGames, gameKey } from '../extension/panel/history.js';
 import { explainMove } from '../extension/panel/coach.js';
 import { avatarSvgDataUrl, trainerCopy } from '../extension/panel/personas.js';
+import { MOODS, preloadAvatars } from '../extension/panel/avatar.js';
 import {
   canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
   collectLines, preferEvaluation, judge, summarize, searchPosition, variationPosition,
@@ -235,6 +236,16 @@ test('체순이 SVG 아바타가 6개 표정별 유효한 데이터 URL 생성',
     assert.ok(svg.includes('#2b2d35') && svg.includes('#f0ece3'), `${moods[i]} split hair`);
   });
   assert.equal(new Set(urls).size, moods.length);
+});
+
+test('체순이 아바타 모듈과 6종 WebP 복장 일러스트 파일이 준비됨', () => {
+  assert.deepEqual(MOODS, ['smug', 'brilliant', 'happy', 'book', 'sweat', 'panic']);
+  assert.doesNotThrow(() => preloadAvatars());
+  for (const mood of MOODS) {
+    const file = new URL(`../extension/panel/characters/chesuni/${mood}.webp`, import.meta.url);
+    assert.ok(existsSync(file), `${mood}.webp exists`);
+    assert.ok(statSync(file).size > 0, `${mood}.webp non-empty`);
+  }
 });
 
 test('체순이 훈련 코치 문구가 트랙별로 구분됨', () => {
