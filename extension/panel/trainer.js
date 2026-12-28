@@ -1,5 +1,5 @@
 import { CLASS_INFO, TRAIN_CLASSES, uciLineToSan } from './analysis.js';
-import { isChesuni, avatarWebpUrl, avatarSvgDataUrl, trainerCopy } from './personas.js';
+import { isChesuni, setAvatar, trainerCopy } from './personas.js';
 
 const SIDES = [
   { id: 'all', label: '전체' },
@@ -429,11 +429,7 @@ export function createTrainer(containerEl, hooks = {}) {
     const anim = m === 'panic' || m === 'sweat' ? ' anim-shake' : m === 'happy' || m === 'brilliant' ? ' anim-pop' : '';
     img.className = `coach-avatar mood-${m}${anim}`;
     img.alt = '체순이';
-    img.src = avatarWebpUrl(m);
-    img.onerror = () => {
-      img.onerror = null;
-      img.src = avatarSvgDataUrl(m);
-    };
+    setAvatar(img, m);
     box.append(img);
     return box;
   }
@@ -457,7 +453,7 @@ export function createTrainer(containerEl, hooks = {}) {
       mood = 'book';
     }
     const copy = trainerCopy(persona, kind, vars);
-    if (!copy) return null;
+    if (!copy || revealed) return null;
 
     const wrap = doc.createElement('div');
     wrap.className = 'train-coach';

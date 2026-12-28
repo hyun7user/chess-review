@@ -166,8 +166,27 @@ ${expression}
 </svg>`;
 }
 
+const avatarUrls = new Map();
 export function avatarSvgDataUrl(mood) {
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(buildAvatarSvg(mood));
+  if (!avatarUrls.has(mood)) {
+    avatarUrls.set(mood, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(buildAvatarSvg(mood)));
+  }
+  return avatarUrls.get(mood);
+}
+
+// 내장 그림을 즉시 보여 주고, 선택형 WebP는 표정마다 한 번만 확인한다.
+const webpChecks = new Map();
+export function setAvatar(img, mood) {
+  img.src = avatarSvgDataUrl(mood);
+  if (!webpChecks.has(mood)) {
+    const probe = new Image();
+    webpChecks.set(mood, new Promise(resolve => {
+      probe.onload = () => resolve(probe.src);
+      probe.onerror = () => resolve(null);
+      probe.src = avatarWebpUrl(mood);
+    }));
+  }
+  webpChecks.get(mood).then(url => { if (url && img.isConnected) img.src = url; });
 }
 
 export function openingEasterEgg(openingName) {
@@ -477,7 +496,7 @@ export function personaCopy(persona, cls, info = {}, openingName = '', baseExpla
   const c = String(cls || 'good').toLowerCase();
   const headline = chesuniHeadline(persona, c, i, openingName);
   const rawReaction = chesuniReaction(persona, c, i, openingName);
-  const reaction = rawReaction === headline ? '' : rawReaction;
+  const reaction = rawReaction === headline || i.allowedMate ? '' : rawReaction;
   const baseFacts = String(baseExplanation || '').trim() || fallbackFacts(c, i);
   const facts = ensureFacts(baseFacts, c, i);
   const explanation = [reaction, facts].filter(Boolean).join(' ').trim();

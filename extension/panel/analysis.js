@@ -196,6 +196,7 @@ export function isTerminal(fen) {
 export function buildGame(input) {
   let chess = new Chess();
   let headers = {};
+  let pgnResult;
 
   if (Array.isArray(input.uci) || Array.isArray(input.sans)) {
     let ok = false;
@@ -210,12 +211,18 @@ export function buildGame(input) {
     }
     if (!ok) throw new Error('페이지의 수 목록을 읽지 못했습니다. PGN을 직접 붙여넣어 주세요.');
   } else {
-    const text = String(input.pgn || '').trim();
+    const text = String(input.pgn || '').trim()
+      .replace(/\[Result\s+"½-½"\s*\]/gi, '[Result "1/2-1/2"]')
+      .replace(/(^|\s)½-½(?=\s|$)/g, (_, space) => space + '1/2-1/2');
     if (!text) throw new Error('기보가 비어 있습니다.');
     const body = text.replace(/\{[^}]*\}|;[^\n]*/g, ' ').trim();
     if (/\[Result\s+"\*"\s*\]/i.test(body) || body.endsWith('*')) {
       throw new Error('진행 중인 기보입니다. 대국이 끝난 뒤 최종 결과가 있는 PGN을 넣어 주세요.');
     }
+    const declared = body.match(/\[Result\s+"([^"]+)"\s*\]/i)?.[1];
+    const end = body.match(/(?:^|\s)(1-0|0-1|1\/2-1\/2)$/)?.[1];
+    pgnResult = end || declared;
+    if (declared && end && declared !== end) throw new Error('PGN의 Result 헤더와 마지막 결과가 다릅니다.');
     try {
       chess.loadPgn(text);
       headers = (chess.getHeaders ? chess.getHeaders() : chess.header()) || {};
@@ -241,19 +248,21 @@ export function buildGame(input) {
   const positions = [verbose[0].before, ...verbose.map((v) => v.after)];
   const moves = verbose.map(shape);
 
-  let result = input.result || headers.Result || '';
+  let result = input.result || pgnResult || headers.Result || '';
   if (result === '½-½') result = '1/2-1/2';
-  if (!['1-0', '0-1', '1/2-1/2'].includes(result)) {
-    result = String(input.pgn || '').trim().match(/(?:^|\s)(1-0|0-1|1\/2-1\/2)$/)?.[1] || '';
-    if (chess.isCheckmate()) result = chess.turn() === 'w' ? '0-1' : '1-0';
-    else if (chess.isStalemate() || chess.isInsufficientMaterial()) result = '1/2-1/2';
-    if (!result && input.pgn) throw new Error('기보 끝에 대국 결과가 필요합니다. 1-0, 0-1 또는 1/2-1/2를 확인해 주세요.');
-  }
+  if (!['1-0', '0-1', '1/2-1/2'].includes(result)) result = '';
+
+  const forced = chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0')
+    : chess.isStalemate() || chess.isInsufficientMaterial() ? '1/2-1/2' : null;
+  if (forced && result && result !== forced) throw new Error('기보의 결과가 마지막 판과 다릅니다. 결과를 확인해 주세요.');
+
+  if (forced) result = forced;
+  if (!result && input.pgn) throw new Error('기보 끝에 대국 결과가 필요합니다. 1-0, 0-1 또는 1/2-1/2를 확인해 주세요.');
 
   // 반복과 50수 규칙은 실제로 무승부가 확정된 경우에만 적용한다.
   const drawn = result === '1/2-1/2' && chess.isDraw();
   let terminal = null;
-  if (drawn || chess.isInsufficientMaterial() || chess.moves().length === 0) {
+  if (drawn || forced) {
     terminal = chess.isCheckmate()
       ? { depth: 99, cp: null, mate: null, mated: chess.turn(), pv: [], bestmove: null, second: null }
       : { depth: 99, cp: 0, mate: null, pv: [], bestmove: null, second: null };
@@ -264,6 +273,8 @@ export function buildGame(input) {
     positions,
     moves,
     terminal,
+    sourceId: input.sourceId || headers.Link || [headers.Site, headers.Date, headers.UTCTime, headers.Round]
+      .filter(v => v && !/^[?.]+$/.test(v)).join('|'),
     white: name(input.white) || name(headers.White) || '백',
     black: name(input.black) || name(headers.Black) || '흑',
     result,
@@ -316,6 +327,17 @@ export function searchPosition(game, ply) {
   let start = ply;
   while (start > 0 && game.positions[start].split(' ')[4] !== '0') start--;
   return { fen: game.positions[start], moves: game.moves.slice(start, ply).map(m => m.lan) };
+}
+
+export function variationPosition(game, variation, index) {
+  const start = searchPosition(game, variation.base);
+  for (let i = 0; i < index; i++) {
+    if (variation.fens[i].split(' ')[4] === '0') {
+      start.fen = variation.fens[i];
+      start.moves = [];
+    } else start.moves.push(variation.moves[i].lan);
+  }
+  return start;
 }
 
 export function preferEvaluation(current, candidate, live = false) {

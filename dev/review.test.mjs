@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { recentGames, recordGame, readAnalysis, clearGames, gameKey } from '../extension/panel/history.js';
 import { explainMove } from '../extension/panel/coach.js';
 import { avatarSvgDataUrl, trainerCopy } from '../extension/panel/personas.js';
 import {
   canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
-  collectLines, preferEvaluation, judge, summarize, searchPosition,
+  collectLines, preferEvaluation, judge, summarize, searchPosition, variationPosition,
 } from '../extension/panel/analysis.js';
 import { fetchGame, parseGameLink } from '../extension/panel/remote.js';
 import { Engine } from '../extension/panel/engine.js';
@@ -210,6 +211,7 @@ test('체순이 해설: 순한맛·매운맛 문구, 표정, 보이스 클립과
   const mildBad = explainMove(badGame, 6, badEvals, badJudged, null, { persona: 'chesuni-mild' });
   const spicyBad = explainMove(badGame, 6, badEvals, badJudged, null, { persona: 'chesuni-spicy' });
   assert.notEqual(mildBad.headline, spicyBad.headline);
+  assert.doesNotMatch(mildBad.explanation, /큰일 났어요/);
   assert.equal(mildBad.mood, 'panic');
   assert.equal(spicyBad.mood, 'panic');
   assert.equal(mildBad.voiceId, 'mild/blunder_1');
@@ -262,4 +264,94 @@ test('체순이 훈련 코치 문구와 보이스 클립이 트랙별로 구분�
     assert.equal(mild.voiceId, expectedVoice[kind] ? `mild/${expectedVoice[kind]}` : null);
     assert.equal(spicy.voiceId, expectedVoice[kind] ? `spicy/${expectedVoice[kind]}` : null);
   }
+});
+
+test('무승부 기호 호환과 잘못된 승패 거절', () => {
+  assert.equal(buildGame({ pgn: '1. e4 e5 ½-½' }).result, '1/2-1/2');
+  assert.equal(buildGame({ pgn: '[Result "½-½"]\n\n1. e4 e5 ½-½' }).result, '1/2-1/2');
+  assert.throws(() => buildGame({ pgn: '1. f3 e5 2. g4 Qh4# 1-0' }), /마지막 판/);
+  assert.throws(() => buildGame({ pgn: '[Result "1-0"]\n\n1. e4 e5 0-1' }), /헤더/);
+});
+
+test('변화수에서도 반복 이력을 넘기고 폰 이동 후에는 기준 위치를 갱신', () => {
+  const game = buildGame({ pgn: '1. Nf3 Nf6 2. Ng1 Ng8 3. e4 1-0' });
+  const branch = { base: 2, moves: game.moves.slice(2), fens: game.positions.slice(3) };
+  assert.deepEqual(variationPosition(game, branch, 2), searchPosition(game, 4));
+  assert.deepEqual(variationPosition(game, branch, 3), { fen: game.positions[5], moves: [] });
+});
+
+function memoryStore() {
+  const data = new Map();
+  return {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+    removeItem: key => data.delete(key),
+    key: i => [...data.keys()][i],
+    get length() { return data.size; },
+  };
+}
+
+test('같은 수순의 다른 대국은 평가 하나와 각각의 기록으로 저장', () => {
+  const store = memoryStore();
+  const game = mateGame();
+  recordGame(store, game, {}, { v: 4, evals: [1] });
+  recordGame(store, { ...game, white: '다른 선수' }, {}, null);
+  assert.deepEqual(recentGames(store).map(row => row.white), ['다른 선수', game.white]);
+  assert.equal(store.length, 2);
+  for (let i = 1; i <= 35; i++) recordGame(store, { ...game, sourceId: String(i) }, {}, null);
+  assert.equal(recentGames(store).length, 30);
+  assert.deepEqual(readAnalysis(store, game).evals, [1]);
+  store.setItem('theme', 'chesuni');
+  clearGames(store);
+  assert.equal(store.length, 1);
+});
+
+test('이전 버전 기록을 읽고 새 목록으로 변환해도 기존 분석 유지', () => {
+  const store = memoryStore();
+  const game = mateGame();
+  const key = gameKey(game);
+  const meta = { key, white: game.white, black: game.black, result: game.result, uci: game.moves.map(m => m.lan) };
+  store.setItem('chess-review-games', JSON.stringify([key]));
+  store.setItem('chess-review-game:' + key, JSON.stringify({ meta, v: 4, evals: [7] }));
+  assert.deepEqual(recentGames(store), [meta]);
+  recordGame(store, game, {}, null);
+  assert.equal(recentGames(store).length, 1);
+  assert.deepEqual(readAnalysis(store, game).evals, [7]);
+});
+
+test('다른 판을 선택해 링크 조회가 취소되면 월별 조회도 중단', async t => {
+  const c = new AbortController();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_, { signal }) => {
+    calls++;
+    assert.equal(signal, c.signal);
+    c.abort();
+    signal.throwIfAborted();
+  });
+  await assert.rejects(fetchGame(parseGameLink('chess.com/game/live/123'), 'user', c.signal), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
+test('지난 대국 결과가 화면에 남아도 서버가 진행 중으로 확인한 대국에서는 열리지 않음', async () => {
+  let toggle, attempts = 0;
+  const node = { querySelector: () => null, childNodes: [{ nodeType: 3, textContent: 'e4' }] };
+  const env = {
+    location: { pathname: '/game/live/456' }, Node: { TEXT_NODE: 3 },
+    window: { addEventListener() {} },
+    document: {
+      querySelectorAll: () => [node],
+      querySelector: s => s.includes('game-result') ? { textContent: '1-0' } : null,
+      createElement() { attempts++; },
+    },
+    chrome: { runtime: { onMessage: { addListener(fn) { toggle = fn; } } } },
+    MutationObserver: class { observe() {} },
+    fetch: async () => Response.json({ game: { isFinished: false, moveList: 'mC' } }),
+    setTimeout() { return 1; },
+  };
+  vm.runInNewContext(readFileSync(new URL('../extension/content.js', import.meta.url), 'utf8'), env);
+  for (let i = 0; i < 2; i++) {
+    toggle({ type: 'toggle-panel' });
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(attempts, 0);
 });

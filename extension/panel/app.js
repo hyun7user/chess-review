@@ -1,8 +1,9 @@
+import { recentGames, readAnalysis, recordGame, clearGames } from './history.js';
 import {
   buildGame, winPercent, evalLabel, judge, summarize, uciLineToSan, runAnalysis, CLASS_INFO,
   BAD_CLASSES, TRAIN_CLASSES, DEPTH_PRESETS, detectPhases, exportAnnotatedPgn,
   tryMove, needsPromotion, kingInCheckSquare, materialState, lineFromUci, legalTargets,
-  isTerminal, canReuseAnalysis, normalizeEval, preferEvaluation, searchPosition, collectLines,
+  isTerminal, canReuseAnalysis, normalizeEval, preferEvaluation, searchPosition, variationPosition, collectLines,
 } from './analysis.js';
 import { detectGameOpening } from './openings.js';
 import { explainMove } from './coach.js';
@@ -12,7 +13,7 @@ import { Engine, nullMoveFen } from './engine.js';
 import { Board } from './board.js';
 import { PIECES } from './pieces.js';
 import { parseGameLink, fetchGame, fetchRecentGames, LinkError } from './remote.js';
-import { PERSONAS, PERSONA_META, isChesuni, avatarWebpUrl, avatarSvgDataUrl } from './personas.js';
+import { PERSONAS, PERSONA_META, isChesuni, setAvatar } from './personas.js';
 import { createVoicePlayer } from './voice.js';
 
 const params = new URLSearchParams(location.search);
@@ -167,7 +168,8 @@ function setPersona(name) {
   persona = PERSONAS.includes(name) ? name : 'default';
   writeStore(PERSONA_KEY, persona);
   paintPersona();
-  if (!isChesuni(persona)) voice.stop();
+  voice.stop();
+  if (state.tab === 'train') syncTrainer();
   lastSpokenKey = '';
   detailKey = '';
   if (state.game) scheduleRender();
@@ -331,14 +333,24 @@ function recommendationLines() {
 
 function liveSet(fen) {
   const ply = inVar() ? null : state.ply;
-  const key = atTerminalEnd() ? null : ply === null ? 'var|' + fen : 'main|' + ply;
+  const pos = ply === null ? variationPosition(state.game, state.variation, state.vIdx) : null;
+  const key = atTerminalEnd() || state.tab === 'summary' ? null : pos ? 'var|' + pos.fen + '|' + pos.moves.join(' ') : 'main|' + ply;
   if ((live.want?.key ?? null) === key) return;
   const cached = lineCache.get(key);
-  live.want = key ? { key, fen, ply, done: !!cached } : null;
+  live.want = key ? { key, fen, ply, pos, done: !!cached } : null;
   live.lines = cached || [];
   live.error = '';
   if (live.running) live.engine.stop();
-  if (!live.pumping && live.want && !cached) livePump();
+  clearTimeout(live.timer);
+  if (live.want && !cached) {
+    // 연속 이동 중 지나가는 칸에서는 탐색을 시작하지 않는다.
+    const request = live.want;
+    live.timer = setTimeout(() => {
+      if (live.want !== request) return;
+      request.ready = true;
+      if (!live.pumping) livePump();
+    }, 100);
+  }
 }
 
 async function livePump() {
@@ -354,14 +366,14 @@ async function livePump() {
       }
       live.engine = engine;
     }
-    while (gen === live.gen && live.want && !live.want.done) {
+    while (gen === live.gen && live.want?.ready && !live.want.done) {
       const request = live.want;
       const { key, fen, ply } = request;
       if (isTerminal(fen)) {
         request.done = true;
         break;
       }
-      const pos = ply === null ? { fen, moves: [] } : searchPosition(state.game, ply);
+      const pos = request.pos || searchPosition(state.game, ply);
       // 차선과의 점수 차이가 판정에 필요하므로 한 줄 표시에서도 두 후보를 분석한다.
       const multiPv = ply === null ? liveLines : Math.max(2, liveLines);
       const receive = collectLines(fen, multiPv, lines => {
@@ -397,6 +409,7 @@ async function livePump() {
 }
 
 function liveStop() {
+  clearTimeout(live.timer);
   if (live.engine) live.engine.terminate();
   lineCache.clear();
   Object.assign(live, { engine: null, pumping: false, running: false, want: null, lines: [], error: '', gen: live.gen + 1 });
@@ -445,6 +458,13 @@ function threatEligible(fen) {
   return !!nullMoveFen(fen);
 }
 
+function stopThreat() {
+  threatEpoch++;
+  threatEngine?.terminate();
+  threatEngine = null;
+  threatBusy = threatBroken = false;
+}
+
 async function requestThreat(fen) {
   if (threatBusy || threatBroken || threatCache.has(fen)) return;
   const nullFen = nullMoveFen(fen);
@@ -471,10 +491,12 @@ async function requestThreat(fen) {
     const threat = typeof uci === 'string' && uci.length >= 4 ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null;
     rememberThreat(fen, threat);
   } catch {
-    threatBroken = true;
+    if (epoch === threatEpoch) threatBroken = true;
   } finally {
-    threatBusy = false;
-    if (state.game) scheduleRender();
+    if (epoch === threatEpoch) {
+      threatBusy = false;
+      if (state.game) scheduleRender();
+    }
   }
 }
 
@@ -511,6 +533,7 @@ function toggleThreat() {
   state.threatOn = !state.threatOn;
   renderThreatBtn();
   if (!state.threatOn) {
+    stopThreat();
     applyBoardThreat(null);
     board.setThreat(null);
   } else if (state.game) {
@@ -521,29 +544,10 @@ function toggleThreat() {
 // ---------- 전체 분석 결과 저장 ----------
 
 // 같은 게임을 다시 열면(패널을 다시 띄우거나 페이지를 새로 열어도) 분석을 다시 돌리지 않는다.
-const STORE_PREFIX = 'chess-review-game:';
-const STORE_INDEX = 'chess-review-games';
-const STORE_MAX = 30;
-
-function gameKey(game) {
-  const text = game.positions[0] + '|' + game.moves.map((m) => m.lan).join(' ');
-  let h1 = 5381;
-  let h2 = 52711;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = (h1 * 33) ^ c;
-    h2 = (h2 * 33) ^ c;
-  }
-  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + game.moves.length;
-}
-
-function readSavedIndex() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(STORE_INDEX) || '[]');
-    return Array.isArray(parsed) ? parsed.filter((k) => typeof k === 'string') : [];
-  } catch {
-    return [];
-  }
+let historyEnabled = true;
+function storageError() {
+  if (historyEnabled) showToast('복기 기록을 저장할 수 없습니다. 브라우저의 저장 공간과 권한을 확인해 주세요.');
+  historyEnabled = false;
 }
 
 // 연속 갱신은 한 번에 기록하고, 사용자가 지운 기록은 되살리지 않는다.
@@ -552,29 +556,15 @@ function flushLiveAnalysis() {
   if (pendingSave === null) return;
   clearTimeout(pendingSave);
   pendingSave = null;
-  if (state.done && state.game && readSavedIndex().includes(gameKey(state.game))) {
+  if (state.done && state.game && historyEnabled) {
     saveAnalysis(state.game, state.evals);
   }
 }
 window.addEventListener('pagehide', flushLiveAnalysis);
 
-function removeSavedGame(game) {
-  try {
-    const key = gameKey(game);
-    localStorage.removeItem(STORE_PREFIX + key);
-    const index = readSavedIndex().filter((k) => k !== key);
-    localStorage.setItem(STORE_INDEX, JSON.stringify(index));
-  } catch {
-    // 무시
-  }
-  renderRecentGames();
-}
-
 function loadAnalysis(game) {
   try {
-    const raw = localStorage.getItem(STORE_PREFIX + gameKey(game));
-    if (!raw) return null;
-    const obj = JSON.parse(raw);
+    const obj = readAnalysis(localStorage, game);
     if (canReuseAnalysis(obj, game, state.preset)) {
       $('progressMeta').textContent = game.moves.length + '수 · ' + DEPTH_PRESETS[obj.preset].label;
       state.preset = obj.preset;
@@ -586,42 +576,28 @@ function loadAnalysis(game) {
   }
 }
 
-function saveAnalysis(game, evals) {
+function saveAnalysis(game, evals, cached = false) {
+  if (!historyEnabled) return;
   try {
-    const key = gameKey(game);
     const opening = state.opening;
-    const slimEvals = evals.map((e) => {
+    const slimEvals = !cached && evals.map((e) => {
       if (!e) return e;
       const out = { ...e, pv: (e.pv || []).slice(0, 10) };
       if (e.second) out.second = { ...e.second, pv: (e.second.pv || []).slice(0, 4) };
       return out;
     });
-    const summary = summarize(game, state.judged, evals, state.phases);
+    const summary = ensureSummary();
     const meta = {
-      key,
-      white: game.white,
-      black: game.black,
-      result: game.result,
+      flipped: state.flipped,
       eco: opening?.eco || '',
       openingName: opening?.name || '',
       whiteAcc: summary.w?.accuracy ?? null,
       blackAcc: summary.b?.accuracy ?? null,
-      moves: game.moves.length,
-      savedAt: Date.now(),
-      fen: game.positions[0],
-      uci: game.moves.map((m) => m.lan),
     };
-    localStorage.setItem(
-      STORE_PREFIX + key,
-      JSON.stringify({ v: 4, preset: state.preset, evals: slimEvals, meta }),
-    );
-    let index = readSavedIndex();
-    index = [key, ...index.filter((k) => k !== key)];
-    for (const old of index.splice(STORE_MAX)) localStorage.removeItem(STORE_PREFIX + old);
-    localStorage.setItem(STORE_INDEX, JSON.stringify(index));
-    renderRecentGames();
+    recordGame(localStorage, game, meta, cached ? null : { v: 4, preset: state.preset, evals: slimEvals });
+    if (!$('loader').hidden) renderRecentGames();
   } catch {
-    // 저장소를 못 쓰는 환경이면 이번 화면에서만 기억한다
+    storageError();
   }
 }
 
@@ -629,21 +605,11 @@ function renderRecentGames() {
   const box = $('recentGames');
   if (!box) return;
   box.replaceChildren();
-  const metas = [];
-  for (const key of readSavedIndex()) {
-    try {
-      const raw = localStorage.getItem(STORE_PREFIX + key);
-      if (!raw) continue;
-      const obj = JSON.parse(raw);
-      if (!obj || ![3, 4].includes(obj.v) || !obj.meta || !Array.isArray(obj.evals)) continue;
-      metas.push(obj.meta);
-    } catch {
-      // 깨진 기록은 건너뛴다
-    }
-  }
+  let metas = [];
+  try { metas = recentGames(localStorage); } catch { storageError(); }
   $('recentWrap').hidden = metas.length === 0;
   const accText = (a) => (typeof a === 'number' && Number.isFinite(a) ? Math.round(a) + '%' : '–');
-  for (const meta of metas.slice(0, STORE_MAX)) {
+  for (const meta of metas) {
     const btn = el('button');
     btn.type = 'button';
     btn.append(el('span', 'game-main', `${meta.white || '백'} vs ${meta.black || '흑'}`));
@@ -653,7 +619,7 @@ function renderRecentGames() {
     btn.title = `${meta.white || '백'} vs ${meta.black || '흑'}${meta.openingName ? ' · ' + meta.openingName : ''}`;
     btn.addEventListener('click', () => {
       if (!Array.isArray(meta.uci)) return;
-      startReview({ fen: meta.fen, uci: meta.uci, white: meta.white, black: meta.black, result: meta.result });
+      startReview({ sourceId: meta.sourceId, flipped: meta.flipped, fen: meta.fen, uci: meta.uci, white: meta.white, black: meta.black, result: meta.result });
     });
     box.append(btn);
   }
@@ -710,7 +676,7 @@ function setTab(tab) {
   if (state.tab === tab) return;
   const prev = state.tab;
   stopAuto();
-  if (prev === 'review' && tab !== 'review') voice.stop();
+  voice.stop();
   applyTab(tab);
   if (prev === 'train') trainer.leave();
   if (tab === 'train') trainer.enter();
@@ -772,7 +738,17 @@ function syncTrainer() {
 
 // ---------- 시작 ----------
 
+let activeLoad = null;
+function cancelLoads() {
+  activeLoad?.abort();
+  activeLoad = null;
+  $('analyzeBtn').disabled = false;
+  $('fetchGamesBtn').disabled = false;
+  $('loadStatus').hidden = true;
+}
+
 async function startReview(input) {
+  cancelLoads();
   let game;
   try {
     game = buildGame(input);
@@ -785,13 +761,14 @@ async function startReview(input) {
   }
 
   flushLiveAnalysis();
+  historyEnabled = true;
   const myRun = ++state.runId;
   if (state.engine) state.engine.terminate();
   liveStop();
   stopAuto();
   voice.stop();
   lastSpokenKey = '';
-  threatEpoch++;
+  stopThreat();
   threatBoardKey = '__init__';
   trainer.reset();
 
@@ -842,11 +819,12 @@ async function startReview(input) {
   buildMoveList();
   syncTrainer();
 
-  const saved = loadAnalysis(game);
+  const saved = input.force ? null : loadAnalysis(game);
   if (saved) {
     state.evals = saved;
     state.judged = judge(game, saved, state.opening);
     state.done = true;
+    saveAnalysis(game, saved, true);
     setProgress('분석 완료 · 저장해 둔 결과', 1);
     syncTrainer();
     render();
@@ -887,6 +865,11 @@ async function startReview(input) {
     });
   } catch (err) {
     if (myRun === state.runId) setProgress('엔진 오류: ' + (err.message || err), 0);
+  } finally {
+    if (myRun === state.runId) {
+      state.engine?.terminate();
+      state.engine = null;
+    }
   }
   return true;
 }
@@ -894,11 +877,7 @@ async function startReview(input) {
 function showLoader(error) {
   flushLiveAnalysis();
   state.runId++;
-  loadRun++; // 가져오던 링크가 있으면 버린다
-  fetchRun++;
-  $('analyzeBtn').disabled = false;
-  $('fetchGamesBtn').disabled = false;
-  $('loadStatus').hidden = true;
+  cancelLoads();
   if (state.engine) state.engine.terminate();
   state.engine = null;
   state.game = null;
@@ -915,7 +894,7 @@ function showLoader(error) {
   stopAuto();
   voice.stop();
   liveStop();
-  threatEpoch++;
+  stopThreat();
   threatBoardKey = '__init__';
   applyBoardThreat(null);
   board.setThreat(null);
@@ -958,11 +937,7 @@ function openLoaderOver() {
 
 function backToReview() {
   if (!state.game || !overGame) return;
-  loadRun++; // 가져오던 링크는 버린다
-  fetchRun++;
-  $('analyzeBtn').disabled = false;
-  $('fetchGamesBtn').disabled = false;
-  $('loadStatus').hidden = true;
+  cancelLoads();
   $('loadError').hidden = true;
   $('loader').hidden = true;
   $('review').hidden = false;
@@ -997,17 +972,18 @@ function scheduleRender() {
 }
 
 function render() {
-  if (!state.game) return;
+  if (!state.game || $('review').hidden) return;
   liveSet(curFen());
   ensureSummary();
   renderHints();
   renderBoard();
-  renderDetail();
-  renderLines();
-  renderVariation();
-  renderGraph();
-  renderSummary();
-  renderMoveList();
+  if (state.tab === 'review') {
+    renderDetail();
+    renderLines();
+    renderVariation();
+    renderGraph();
+    renderMoveList();
+  } else if (state.tab === 'summary') renderSummary();
 }
 
 // 지금 포지션의 평가: 본 기보는 일괄 분석 값을, 변화수는 실시간 엔진의 첫 줄을 쓴다.
@@ -1188,9 +1164,11 @@ function renderBoard() {
 
   const atStart = !inVar() && ply === 0;
   const atEnd = inVar() ? state.vIdx === state.variation.moves.length : ply === game.moves.length;
-  $('firstBtn').disabled = $('prevBtn').disabled = atStart;
-  $('nextBtn').disabled = atEnd;
-  $('lastBtn').disabled = !inVar() && ply === game.moves.length;
+  const training = state.tab === 'train';
+  for (const id of ['autoBtn', 'prevBadBtn', 'nextBadBtn']) $(id).disabled = training;
+  $('firstBtn').disabled = $('prevBtn').disabled = training || atStart;
+  $('nextBtn').disabled = training || atEnd;
+  $('lastBtn').disabled = training || (!inVar() && ply === game.moves.length);
 }
 
 const moveLabel = (m) => `${m.number}${m.color === 'w' ? '.' : '…'} ${m.san}`;
@@ -1218,6 +1196,10 @@ function nextBest() {
 let detailKey = '';
 let lastSpokenKey = '';
 function renderDetail() {
+  if (inVar() || state.ply === 0 || state.auto || !state.judged[state.ply - 1]) {
+    if (lastSpokenKey) voice.stop();
+    lastSpokenKey = '';
+  }
   const { game, ply, judged, evals } = state;
   const box = $('detail');
 
@@ -1299,11 +1281,7 @@ function renderDetail() {
     const anim = mood === 'panic' || mood === 'sweat' ? ' anim-shake' : mood === 'happy' || mood === 'brilliant' ? ' anim-pop' : '';
     img.className = `coach-avatar mood-${mood}${anim}`;
     img.alt = '체순이';
-    img.src = avatarWebpUrl(mood);
-    img.onerror = () => {
-      img.onerror = null;
-      img.src = avatarSvgDataUrl(mood);
-    };
+    setAvatar(img, mood);
     avatarBox.append(img);
     wrap.append(avatarBox);
 
@@ -1368,7 +1346,7 @@ function renderDetail() {
 
   syncVoiceUI(voice.isPlaying());
 
-  const speakKey = `${state.runId}|${ply}|${persona}`;
+  const speakKey = `${state.runId}|${ply}|${persona}|${coach.voiceId}`;
   if (
     state.tab === 'review' &&
     !inVar() &&
@@ -1637,7 +1615,7 @@ function step(dir) {
 
 // 판에서 직접 둔 수. 본 기보의 다음 수와 같으면 그냥 넘어가고, 다르면 변화수가 된다.
 function userMove(from, to, dragged, promotion) {
-  if (!state.game) return;
+  if (!state.game || (state.tab === 'train' && !trainer.isMasking())) return;
   stopAuto();
   const made = tryMove(curFen(), from, to, promotion);
   if (!made) return;
@@ -1713,7 +1691,7 @@ function playPvFrom(basePly, pv) {
 }
 
 board.setHandlers({
-  targetsOf: (square) => (state.game && !state.showBest ? legalTargets(curFen(), square) : []),
+  targetsOf: (square) => (state.game && !state.showBest && (state.tab !== 'train' || trainer.isMasking()) ? legalTargets(curFen(), square) : []),
   needsPromotion: (from, to) => (state.game ? needsPromotion(curFen(), from, to) : false),
   onMove: userMove,
 });
@@ -1854,6 +1832,7 @@ function handleKey(key) {
     return true;
   }
   if (!state.game || $('review').hidden) return false;
+  if (state.tab === 'train' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'b', 'B'].includes(key)) return true;
   if (key === 'ArrowLeft') {
     stopAuto();
     step(-1);
@@ -1899,15 +1878,18 @@ const savedFetchSite = readStore(FETCH_SITE_KEY, 'chesscom');
 if (savedFetchSite === 'chesscom' || savedFetchSite === 'lichess') $('fetchSite').value = savedFetchSite;
 $('fetchUser').value = readStore(FETCH_USER_KEY, '');
 
-let loadRun = 0;
-let fetchRun = 0;
+function beginLoad() {
+  cancelLoads();
+  activeLoad = new AbortController();
+  return activeLoad.signal;
+}
 
 async function loadInput() {
   const text = $('pgn').value;
   const link = parseGameLink(text);
   if (!link) return startReview({ pgn: text });
 
-  const run = ++loadRun;
+  const signal = beginLoad();
   const user = $('ccUser').value.trim();
   if (link.site !== 'chesscom') $('userRow').hidden = true;
   $('analyzeBtn').disabled = true;
@@ -1915,13 +1897,13 @@ async function loadInput() {
   $('loadStatus').hidden = false;
   $('loadStatus').textContent = '기보를 가져오는 중…';
   try {
-    const input = await fetchGame(link, user);
-    if (run !== loadRun) return;
+    const input = await fetchGame(link, user, signal);
+    if (signal.aborted) return;
     if (user && link.site === 'chesscom') writeStore(USER_KEY, user);
     $('userRow').hidden = true;
     startReview(input); // 분석이 끝날 때까지 기다리지 않는다
   } catch (err) {
-    if (run !== loadRun) return;
+    if (signal.aborted) return;
     if (err instanceof LinkError && err.needUser) {
       $('userRow').hidden = false;
       $('ccUser').focus();
@@ -1929,7 +1911,7 @@ async function loadInput() {
     $('loadError').hidden = false;
     $('loadError').textContent = err.message || String(err);
   } finally {
-    if (run === loadRun) {
+    if (!signal.aborted) {
       $('analyzeBtn').disabled = false;
       $('loadStatus').hidden = true;
     }
@@ -1937,6 +1919,7 @@ async function loadInput() {
 }
 
 function setLoadTab(tab) {
+  cancelLoads();
   const isUser = tab === 'user';
   $('loadTabPgn').classList.toggle('active', !isUser);
   $('loadTabUser').classList.toggle('active', isUser);
@@ -1964,6 +1947,7 @@ function renderFetchedGames(games) {
     btn.addEventListener('click', () => {
       startReview({
         pgn: g.pgn,
+        sourceId: g.url || g.id,
         white: g.white,
         black: g.black,
         result: g.result,
@@ -1979,7 +1963,7 @@ async function fetchUserGames() {
   const user = $('fetchUser').value.trim();
   writeStore(FETCH_SITE_KEY, site);
   writeStore(FETCH_USER_KEY, user);
-  const run = ++fetchRun;
+  const signal = beginLoad();
   const status = $('loadStatus');
   const list = $('fetchedGames');
   $('loadError').hidden = true;
@@ -1988,8 +1972,8 @@ async function fetchUserGames() {
   status.textContent = '최근 대국을 불러오는 중…';
   $('fetchGamesBtn').disabled = true;
   try {
-    const games = await fetchRecentGames(site, user, 10);
-    if (run !== fetchRun) return;
+    const games = await fetchRecentGames(site, user, 10, signal);
+    if (signal.aborted) return;
     if (games.length) {
       renderFetchedGames(games);
       status.hidden = true;
@@ -1998,12 +1982,12 @@ async function fetchUserGames() {
       status.textContent = '최근 끝난 대국이 없습니다.';
     }
   } catch (err) {
-    if (run !== fetchRun) return;
+    if (signal.aborted) return;
     status.hidden = true;
     $('loadError').hidden = false;
     $('loadError').textContent = err.message || String(err);
   } finally {
-    if (run === fetchRun) $('fetchGamesBtn').disabled = false;
+    if (!signal.aborted) $('fetchGamesBtn').disabled = false;
   }
 }
 
@@ -2055,8 +2039,9 @@ $('reanalyzeBtn').addEventListener('click', () => {
     black: game.black,
     result: game.result,
     flipped: state.flipped,
+    sourceId: game.sourceId,
+    force: true,
   };
-  removeSavedGame(game);
   showToast('현재 게임을 다시 분석합니다.');
   startReview(input);
 });
@@ -2089,15 +2074,11 @@ $('fetchUser').addEventListener('keydown', (e) => {
 });
 $('clearHistoryBtn').addEventListener('click', () => {
   try {
-    const doomed = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith(STORE_PREFIX)) doomed.push(key);
-    }
-    for (const key of doomed) localStorage.removeItem(key);
-    localStorage.removeItem(STORE_INDEX);
+    clearGames(localStorage);
+    historyEnabled = false;
   } catch {
-    // 무시
+    showToast('기록을 지우지 못했습니다. 저장소 권한을 확인해 주세요.');
+    return;
   }
   renderRecentGames();
   showToast('최근 복기 기록을 지웠습니다.');

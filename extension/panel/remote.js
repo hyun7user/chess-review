@@ -52,11 +52,12 @@ function requireFinished(pgn) {
   if (variant && !/^(standard|from position)$/i.test(variant)) throw new LinkError(`${variant} 변형 체스는 지원하지 않습니다.`);
 }
 
-async function getText(url, accept) {
+async function getText(url, accept, signal) {
   let res;
   try {
-    res = await fetch(url, { headers: accept ? { Accept: accept } : {}, credentials: 'omit' });
-  } catch {
+    res = await fetch(url, { headers: accept ? { Accept: accept } : {}, credentials: 'omit', signal });
+  } catch (err) {
+    if (signal?.aborted) throw err;
     return { status: 0, text: '' };
   }
   if (res.status === 429) {
@@ -67,11 +68,11 @@ async function getText(url, accept) {
 
 // ---------- lichess ----------
 
-async function fromLichess(link) {
+async function fromLichess(link, signal) {
   const url = link.site === 'lichess-study'
     ? `https://lichess.org/api/study/${link.study}/${link.chapter}.pgn?clocks=false&comments=false&variations=false`
     : `https://lichess.org/game/export/${link.id}?clocks=false&evals=false&opening=false&literate=false`;
-  const { status, text } = await getText(url, 'application/x-chess-pgn');
+  const { status, text } = await getText(url, 'application/x-chess-pgn', signal);
   if (status === 404) throw new LinkError('lichess에서 그 게임을 찾지 못했습니다. 링크를 확인해 주세요.');
   if (!text) throw new LinkError('lichess에서 기보를 받지 못했습니다. 인터넷 연결을 확인해 주세요.');
   requireFinished(text);
@@ -105,9 +106,9 @@ function decodeMoveList(text) {
 const sameName = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 // 결과: { game } 받음 / { unfinished: true } 진행 중 / null 못 받음(막힘·없음)
-async function chesscomRecord(link) {
+async function chesscomRecord(link, signal) {
   for (const kind of link.kind ? [link.kind] : ['live', 'daily']) {
-    const { status, text } = await getText(`https://www.chess.com/callback/${kind}/game/${link.id}`);
+    const { status, text } = await getText(`https://www.chess.com/callback/${kind}/game/${link.id}`, null, signal);
     if (status !== 200) continue;
     let g;
     try {
@@ -121,16 +122,16 @@ async function chesscomRecord(link) {
     if (!uci || !uci.length) continue;
     const h = g.pgnHeaders || {};
     if (h.Variant && !/^standard$/i.test(h.Variant)) throw new LinkError(`${h.Variant} 변형 체스는 지원하지 않습니다.`);
-    return { game: { uci, white: h.White || '', black: h.Black || '', result: h.Result || '' } };
+    return { game: { uci, sourceId: 'https://www.chess.com/game/' + kind + '/' + link.id, white: h.White || '', black: h.Black || '', result: h.Result || '' } };
   }
   return null;
 }
 
 const MONTHS_BACK = 36;
 
-async function chesscomArchive(link, user) {
+async function chesscomArchive(link, user, signal) {
   const base = `https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games`;
-  const list = await getText(base + '/archives');
+  const list = await getText(base + '/archives', null, signal);
   if (list.status === 404) throw new LinkError(`chess.com에 "${user}" 사용자가 없습니다.`, { needUser: true });
   let months;
   try {
@@ -142,7 +143,7 @@ async function chesscomArchive(link, user) {
 
   const target = Number(link.id);
   for (const month of months.slice(-MONTHS_BACK).reverse()) {
-    const res = await getText(month);
+    const res = await getText(month, null, signal);
     if (!res.status || res.status >= 500) throw new LinkError('월별 기록을 받지 못했습니다. 잠시 뒤에 다시 시도해 주세요.');
     let games;
     try {
@@ -171,8 +172,8 @@ async function chesscomArchive(link, user) {
   );
 }
 
-async function fromChesscom(link, user) {
-  const rec = await chesscomRecord(link);
+async function fromChesscom(link, user, signal) {
+  const rec = await chesscomRecord(link, signal);
   if (rec && rec.unfinished) throw new LinkError('아직 끝나지 않은 게임입니다. 끝난 게임만 복기합니다.');
   if (rec && rec.game) return { ...rec.game, flipped: sameName(rec.game.black, user) };
   if (!user) {
@@ -181,7 +182,7 @@ async function fromChesscom(link, user) {
       { needUser: true },
     );
   }
-  return chesscomArchive(link, user);
+  return chesscomArchive(link, user, signal);
 }
 
 // ---------- 최근 끝난 게임 목록 ----------
@@ -212,8 +213,8 @@ function openingOf(pgn) {
   }
 }
 
-async function recentChesscom(user, max) {
-  const list = await getText(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games/archives`);
+async function recentChesscom(user, max, signal) {
+  const list = await getText(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games/archives`, null, signal);
   if (list.status === 404) throw new LinkError(`chess.com에 "${user}" 사용자가 없습니다.`);
   if (!list.text) {
     throw new LinkError('chess.com 공개 기록을 받지 못했습니다. 인터넷 연결을 확인해 주세요.');
@@ -232,7 +233,7 @@ async function recentChesscom(user, max) {
   // archives는 오래된 달부터 정렬되어 있으므로 최근 3개월을 최신 순으로 본다.
   for (const month of months.slice(-3).reverse()) {
     if (out.length >= max) break;
-    const res = await getText(month);
+    const res = await getText(month, null, signal);
     if (!res.status || res.status >= 500) throw new LinkError('월별 기록을 받지 못했습니다. 잠시 뒤에 다시 시도해 주세요.');
     if (!res.text) continue;
     let games;
@@ -269,10 +270,10 @@ async function recentChesscom(user, max) {
   return out.sort((a, b) => b.endTime - a.endTime).slice(0, max);
 }
 
-async function recentLichess(user, max) {
+async function recentLichess(user, max, signal) {
   const url = `https://lichess.org/api/games/user/${encodeURIComponent(user)}` +
     `?max=${max}&pgnInJson=true&opening=true&perfType=bullet,blitz,rapid,classical,correspondence&ongoing=false`;
-  const { status, text } = await getText(url, 'application/x-ndjson');
+  const { status, text } = await getText(url, 'application/x-ndjson', signal);
   if (status === 404) throw new LinkError(`lichess에 "${user}" 사용자가 없습니다.`);
   if (status === 0) throw new LinkError('lichess에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.');
   if (status !== 200) throw new LinkError('lichess에서 최근 게임을 받지 못했습니다. 잠시 뒤에 다시 해 주세요.');
@@ -317,21 +318,21 @@ async function recentLichess(user, max) {
 }
 
 // 사이트의 최근 끝난 표준 체스 게임을 최신 순으로 받는다.
-export async function fetchRecentGames(site, username, limit = 10) {
+export async function fetchRecentGames(site, username, limit = 10, signal) {
   const user = String(username ?? '').trim();
   if (!user) throw new LinkError('사용자 이름을 입력해 주세요.');
   const max = Math.max(1, Math.floor(Number(limit)) || 10);
-  if (site === 'chesscom') return recentChesscom(user, max);
-  if (site === 'lichess') return recentLichess(user, max);
+  if (site === 'chesscom') return recentChesscom(user, max, signal);
+  if (site === 'lichess') return recentLichess(user, max, signal);
   throw new LinkError('지원하지 않는 사이트입니다.');
 }
 
 // 링크에서 buildGame 에 넣을 입력을 만든다. user 는 chess.com 이름(없어도 된다).
-export async function fetchGame(link, user) {
+export async function fetchGame(link, user, signal) {
   if (link.bad) {
     throw new LinkError(link.site === 'chesscom'
       ? 'chess.com 게임 링크가 아닙니다. 주소에 게임 번호가 있어야 합니다(예: chess.com/game/live/123…).'
       : 'lichess 게임 링크가 아닙니다(예: lichess.org/AbCd1234).');
   }
-  return link.site === 'chesscom' ? fromChesscom(link, (user || '').trim()) : fromLichess(link);
+  return link.site === 'chesscom' ? fromChesscom(link, (user || '').trim(), signal) : fromLichess(link, signal);
 }

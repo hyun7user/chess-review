@@ -104,6 +104,7 @@
     return found.size === 1 ? [...found.values()][0] : null;
   }
 
+  const recordKey = ref => (ref.kind || 'game') + ':' + ref.id;
   let retryAfter = 0;
   async function fetchRecord(ref) {
     if (Date.now() < retryAfter) return null;
@@ -117,11 +118,12 @@
         if (!res.ok) continue;
         const data = await res.json();
         const g = data && data.game;
+        if (g?.isFinished === false) return { playing: true };
         if (!g || !g.isFinished || typeof g.moveList !== 'string') continue;
         const uci = decodeMoveList(g.moveList);
         if (!uci || uci.length === 0) continue;
         const h = g.pgnHeaders || {};
-        return { uci, white: h.White || '', black: h.Black || '', result: h.Result || '' };
+        return { uci, sourceId: 'https://www.chess.com/game/' + kind + '/' + ref.id, white: h.White || '', black: h.Black || '', result: h.Result || '' };
       } catch {
         // 다음 종류로 넘어간다
       }
@@ -134,20 +136,26 @@
   const records = new Map(); // 번호 → { at, pending, rec }
 
   function peekRecord(ref) {
-    return records.get(ref.id)?.rec || null;
+    return records.get(recordKey(ref))?.rec || null;
   }
 
   function requestRecord(ref, force) {
-    let r = records.get(ref.id);
+    let r = records.get(recordKey(ref));
     if (r?.rec) return Promise.resolve(r.rec);
     if (r?.pending) return r.pending;
     if (r && !force && Date.now() - r.at < RETRY_MS) return Promise.resolve(null);
-    if (!r) records.set(ref.id, (r = {}));
+    if (!r) records.set(recordKey(ref), (r = {}));
     r.at = Date.now();
     r.pending = fetchRecord(ref).then((rec) => {
       r.pending = null;
       r.at = Date.now();
+      if (rec?.playing) {
+        r.playing = true;
+        schedule();
+        return null;
+      }
       if (rec) {
+        r.playing = false;
         r.rec = rec;
         schedule(); // 끝난 게임으로 확인됐으니 화면을 다시 살핀다
       }
@@ -161,6 +169,7 @@
     return {
       sans,
       uci: rec.uci,
+      sourceId: rec.sourceId,
       recordTried: true,
       result: rec.result,
       white: rec.white || seen.white,
@@ -181,15 +190,39 @@
 
     if (sans.length === 0) {
       // 수 목록을 못 읽는 화면(구조가 다른 보기 등)이라도 기록이 있으면 그걸로 띄운다.
-      if (rec) return { kind: 'finished', key: 'game|' + ref.id, moves: 0, game: gameFromRecord(rec, []) };
+      if (rec) return { kind: 'finished', key: 'game|' + recordKey(ref), moves: 0, game: gameFromRecord(rec, []) };
       if (ref) requestRecord(ref);
       // 대국 화면이 로딩 중이거나 기록 확인에 실패하면 수동 패널도 닫는다.
       return { kind: page ? 'unknown' : 'none' };
     }
 
-    const key = ref ? 'game|' + ref.id : location.pathname + '|' + sans.join(' ');
+    const key = ref ? 'game|' + recordKey(ref) : location.pathname + '|' + sans.join(' ');
     const result = readResult();
-    if (result || document.querySelector(SELECTORS.gameOverModal) || (key === stickyKey && sans.length === stickyMoves)) {
+    const finishedUI = result || document.querySelector(SELECTORS.gameOverModal);
+    if (ref && !rec && finishedUI) {
+      // 새 게임에서도 이전 결과가 잠시 보일 수 있다. 서버가 진행 중이라고 하면 기다린다.
+      const status = records.get(recordKey(ref));
+      if (!status?.checkedEnd) {
+        const pending = requestRecord(ref, true);
+        records.get(recordKey(ref)).checkedEnd = true;
+        pending.then(schedule);
+        return { kind: 'unknown' };
+      }
+      if (status.pending || status.playing) {
+        if (!status.pending && !status.timer) {
+          const delay = status.retryDelay || 3000;
+          status.retryDelay = Math.min(RETRY_MS, delay * 2);
+          status.timer = setTimeout(() => {
+            status.timer = null;
+            if (gameRef() && recordKey(gameRef()) === recordKey(ref) && !status.rec) {
+              requestRecord(ref, true).then(schedule);
+            }
+          }, delay);
+        }
+        return { kind: 'unknown' };
+      }
+    }
+    if (finishedUI || (key === stickyKey && sans.length === stickyMoves)) {
       const game = rec ? gameFromRecord(rec, sans) : { sans, result, ...readPlayers() };
       return { kind: 'finished', key, moves: sans.length, game };
     }
@@ -320,10 +353,13 @@
       const QUICK = 3;
       const MAX = 25;
       const attempt = (n) => {
+        if (frame !== target || currentGame !== game) return;
         requestRecord(ref, true).then((rec) => {
           if (frame !== target || currentGame !== game) return;
+          if (urlRef && records.get(recordKey(ref))?.playing) return schedule();
           if (rec && (urlRef || rec.uci.length === game.sans.length)) {
             game.uci = rec.uci;
+            game.sourceId = rec.sourceId;
             game.white = rec.white || game.white;
             game.black = rec.black || game.black;
             game.result = rec.result || game.result;
