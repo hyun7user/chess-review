@@ -2,11 +2,16 @@
 
 Chess.com에서 끝난 대국을 열면 Stockfish가 수를 분석하고 한국어로 실수를 설명합니다. **실수 훈련**에서 놓친 수를 직접 다시 두거나, **요약**에서 승부가 갈린 순간을 찾아보세요.
 
-**[최신 정식 버전 다운로드 · Chrome 계열](https://github.com/hyun7user/chess-review/releases/latest/download/chess-review-extension.zip)**　·　[맥 Safari 설치](#설치-맥-safari)　·　[v0.3.3 릴리스 노트](https://github.com/hyun7user/chess-review/releases/tag/v0.3.3)
+**[최신 정식 버전 다운로드 · Chrome 계열](https://github.com/hyun7user/chess-review/releases/latest/download/chess-review-extension.zip)**　·　[맥 Safari 설치](#설치-맥-safari)　·　[v0.3.4 릴리스 노트](https://github.com/hyun7user/chess-review/releases/tag/v0.3.4)
 
 ![상대가 메이트를 허용한 수를 선택하면 판 위의 화살표와 한국어 해설로 다른 수를 검토할 수 있습니다.](docs/screenshot-0.3.1.jpg)
 
 > **끝난 대국에서만 사용하세요.** 진행 중인 대국이나 종료 여부를 확인할 수 없는 대국 화면에서는 복기 패널을 열지 않습니다. Chess.com과 제휴하지 않은 비공식 확장 프로그램입니다.
+
+## v0.3.4에서 달라진 점
+
+- **패널 유동 드래그 크기 조절**: 복기 패널 왼쪽 테두리를 마우스·트랙패드·터치로 끌어 `340px`~`100vw` 사이에서 원하는 너비로 자유롭게 조절할 수 있습니다. 드래그 중 실시간 너비 배지를 표시하고, 왼쪽 끝 근처에서는 `전체`로 자동 스냅되며, 맞춰 둔 크기를 기억합니다.
+- **4단계 크기 프리셋**: 기존 2단계(`좁게·넓게`)를 **`좁게(420px)` · `보통(640px)` · `넓게(980px)` · `전체(100vw)`** 4단계로 확장했습니다. 상단 `크기` 버튼으로 순환하거나 `⚙ 설정 → 패널 크기`에서 바로 선택할 수 있습니다.
 
 ## v0.3.3에서 달라진 점
 
@@ -41,7 +46,7 @@ Chess.com에서 끝난 대국을 열면 Stockfish가 수를 분석하고 한국�
 
 ## 설치 (맥 Safari)
 
-Xcode가 설치된 맥에서 [v0.3.3 소스 코드](https://github.com/hyun7user/chess-review/archive/refs/tags/v0.3.3.zip)를 내려받아 압축을 풉니다. 터미널에서 `build-safari.sh`가 있는 폴더로 이동해 실행하세요.
+Xcode가 설치된 맥에서 [v0.3.4 소스 코드](https://github.com/hyun7user/chess-review/archive/refs/tags/v0.3.4.zip)를 내려받아 압축을 풉니다. 터미널에서 `build-safari.sh`가 있는 폴더로 이동해 실행하세요.
 
 ```bash
 ./build-safari.sh
