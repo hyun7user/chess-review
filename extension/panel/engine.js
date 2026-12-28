@@ -67,7 +67,8 @@ export class Engine {
       if (this._on) this._on(line);
     };
     this.worker.onerror = (e) => {
-      if (this._fail) this._fail(new Error(e.message || '엔진을 불러오지 못했습니다'));
+      this._error = new Error(e.message || '엔진을 불러오지 못했습니다');
+      this._fail?.(this._error);
     };
   }
 
@@ -84,12 +85,14 @@ export class Engine {
   }
 
   _wait(test, timeoutMs) {
+    if (this._error) return Promise.reject(this._error);
     return new Promise((resolve, reject) => {
       const timer = timeoutMs
-        ? setTimeout(() => reject(new Error('엔진 응답이 없습니다')), timeoutMs)
+        ? setTimeout(() => this.terminate(new Error('엔진 응답이 없습니다. 다시 분석해 주세요.')), timeoutMs)
         : null;
       this._fail = (err) => {
         clearTimeout(timer);
+        this._on = this._fail = null;
         reject(err);
       };
       this._on = (line) => {
@@ -125,44 +128,40 @@ export class Engine {
   }
 
   // 결과 점수는 "둘 차례인 쪽" 기준이다. { depth, cp, mate, pv, bestmove, second }
-  evaluate(fen, { depth, movetime, multiPv = 1 }) {
-    this._ensureMultiPv(multiPv);
-    return new Promise((resolve, reject) => {
-      const byPv = new Map();
-      this._fail = reject;
-      this._on = (line) => {
-        if (line.startsWith('info ') && line.includes(' pv ')) {
-          const info = parseInfo(line);
-          if (!info) return;
-          const k = info.multipv || 1;
-          const prev = byPv.get(k);
-          // 확정(비 bound) 점수를 우선하고, bound 줄뿐이면 임시로 남겨 둔다.
-          if (!prev || !info.bound || prev.bound) byPv.set(k, info);
-        } else if (line.startsWith('bestmove')) {
-          this._on = null;
-          this._fail = null;
-          const best = line.split(/\s+/)[1];
-          const pv1 = byPv.get(1) || null;
-          const pv2 = multiPv > 1 ? byPv.get(2) || null : null;
-          resolve({
-            depth: pv1 ? pv1.depth : 0,
-            cp: pv1 ? pv1.cp : null,
-            mate: pv1 ? pv1.mate : null,
-            pv: pv1 ? pv1.pv : [],
-            bestmove: best && best !== '(none)' ? best : (pv1?.pv?.[0] || null),
-            second: pv2 ? {
-              depth: pv2.depth,
-              cp: pv2.cp,
-              mate: pv2.mate,
-              pv: pv2.pv,
-              bestmove: pv2.pv?.[0] || null,
-            } : null,
-          });
-        }
-      };
-      this._send('position fen ' + fen);
+  async _search(fen, { depth, movetime, multiPv, moves = [] }, onInfo) {
+    if (this._error) throw this._error;
+    if (multiPv) this._ensureMultiPv(multiPv);
+    const done = this._wait((line) => {
+      if (line.startsWith('info ') && line.includes(' pv ')) {
+        const info = parseInfo(line);
+        if (info && (Number.isFinite(info.cp) || Number.isFinite(info.mate))) onInfo(info);
+      }
+      return line.startsWith('bestmove');
+    }, (movetime || 30000) + 10000);
+    try {
+      this._send('position fen ' + fen + (moves.length ? ' moves ' + moves.join(' ') : ''));
       this._send('go depth ' + depth + (movetime ? ' movetime ' + movetime : ''));
+    } catch (err) {
+      this.terminate(err);
+    }
+    return done;
+  }
+
+  async evaluate(fen, { multiPv = 1, ...limits }) {
+    const byPv = new Map();
+    const line = await this._search(fen, { ...limits, multiPv }, info => {
+      const prev = byPv.get(info.multipv);
+      if (!prev || !info.bound || prev.bound) byPv.set(info.multipv, info);
     });
+    const first = byPv.get(1);
+    if (!first) throw new Error('엔진에서 평가 점수를 받지 못했습니다. 다시 분석해 주세요.');
+    const best = line.split(/\s+/)[1];
+    const second = multiPv > 1 && byPv.get(2);
+    return {
+      ...first,
+      bestmove: best && best !== '(none)' ? best : first.pv[0] || null,
+      second: second ? { ...second, bestmove: second.pv[0] || null } : null,
+    };
   }
 
   setOption(name, value) {
@@ -173,22 +172,9 @@ export class Engine {
   }
 
   // 한 포지션을 계속 파면서 줄(multipv)마다 갱신을 알려 준다. stop() 을 부르거나 한도에 닿으면 끝난다.
-  stream(fen, { depth, movetime, multiPv }, onInfo) {
-    if (multiPv) this._ensureMultiPv(multiPv);
-    return new Promise((resolve, reject) => {
-      this._fail = reject;
-      this._on = (line) => {
-        if (line.startsWith('info ') && line.includes(' pv ')) {
-          const info = parseInfo(line);
-          if (info && !info.bound) onInfo(info);
-        } else if (line.startsWith('bestmove')) {
-          this._on = null;
-          this._fail = null;
-          resolve();
-        }
-      };
-      this._send('position fen ' + fen);
-      this._send('go depth ' + depth + (movetime ? ' movetime ' + movetime : ''));
+  stream(fen, limits, onInfo) {
+    return this._search(fen, limits, info => {
+      if (!info.bound) onInfo(info);
     });
   }
 
@@ -196,7 +182,9 @@ export class Engine {
     this._send('stop');
   }
 
-  terminate() {
+  terminate(reason = new Error('분석이 취소되었습니다.')) {
+    this._error = reason;
+    this._fail?.(reason);
     this._on = null;
     this._fail = null;
     this.worker.terminate();

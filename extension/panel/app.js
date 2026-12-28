@@ -2,7 +2,7 @@ import {
   buildGame, winPercent, evalLabel, judge, summarize, uciLineToSan, runAnalysis, CLASS_INFO,
   BAD_CLASSES, TRAIN_CLASSES, DEPTH_PRESETS, detectPhases, exportAnnotatedPgn,
   tryMove, needsPromotion, kingInCheckSquare, materialState, lineFromUci, legalTargets,
-  isTerminal, toWhite,
+  isTerminal, toWhite, canReuseAnalysis,
 } from './analysis.js';
 import { detectGameOpening } from './openings.js';
 import { explainMove } from './coach.js';
@@ -161,7 +161,6 @@ function setLayout(mode) {
 }
 
 function paintDepth() {
-  state.preset = depthPreset;
   document.querySelectorAll('#depthGroup .seg-opt').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.depth === depthPreset);
   });
@@ -249,9 +248,15 @@ function rememberLines(fen, lines, done) {
   if (lineCache.size > LINE_CACHE_MAX) lineCache.delete(lineCache.keys().next().value);
 }
 
+function atTerminalEnd() {
+  return !!state.game?.terminal && !inVar() && state.ply === state.game.moves.length;
+}
+
 function liveSet(fen) {
+  if (atTerminalEnd()) fen = null;
   if (live.want === fen) return;
   live.want = fen;
+  live.error = '';
   livePump();
 }
 
@@ -304,6 +309,8 @@ async function livePump() {
     }
   } catch (err) {
     if (gen === live.gen) {
+      live.engine?.terminate();
+      live.engine = null;
       live.error = err.message || String(err);
       scheduleRender();
     }
@@ -366,7 +373,7 @@ function rememberThreat(fen, threat) {
 function threatEligible(fen) {
   if (!state.game || !fen) return false;
   if (trainer.isMasking()) return false;
-  if (isTerminal(fen)) return false;
+  if (atTerminalEnd() || isTerminal(fen)) return false;
   if (kingInCheckSquare(fen)) return false;
   return !!nullMoveFen(fen);
 }
@@ -489,7 +496,8 @@ function loadAnalysis(game) {
     const raw = localStorage.getItem(STORE_PREFIX + gameKey(game));
     if (!raw) return null;
     const obj = JSON.parse(raw);
-    if (obj && obj.v === 3 && Array.isArray(obj.evals) && obj.evals.length === game.positions.length) {
+    if (canReuseAnalysis(obj, game, state.preset)) {
+      $('progressMeta').textContent = game.moves.length + '수 · ' + DEPTH_PRESETS[obj.preset].label;
       return obj.evals;
     }
     return null;
@@ -520,11 +528,12 @@ function saveAnalysis(game, evals) {
       blackAcc: summary.b?.accuracy ?? null,
       moves: game.moves.length,
       savedAt: Date.now(),
+      fen: game.positions[0],
       uci: game.moves.map((m) => m.lan),
     };
     localStorage.setItem(
       STORE_PREFIX + key,
-      JSON.stringify({ v: 3, preset: state.preset, evals: slimEvals, meta }),
+      JSON.stringify({ v: 4, preset: state.preset, evals: slimEvals, meta }),
     );
     let index = readSavedIndex();
     index = [key, ...index.filter((k) => k !== key)];
@@ -546,7 +555,7 @@ function renderRecentGames() {
       const raw = localStorage.getItem(STORE_PREFIX + key);
       if (!raw) continue;
       const obj = JSON.parse(raw);
-      if (!obj || obj.v !== 3 || !obj.meta || !Array.isArray(obj.evals)) continue;
+      if (!obj || ![3, 4].includes(obj.v) || !obj.meta || !Array.isArray(obj.evals)) continue;
       metas.push(obj.meta);
     } catch {
       // 깨진 기록은 건너뛴다
@@ -564,7 +573,7 @@ function renderRecentGames() {
     btn.title = `${meta.white || '백'} vs ${meta.black || '흑'}${meta.openingName ? ' · ' + meta.openingName : ''}`;
     btn.addEventListener('click', () => {
       if (!Array.isArray(meta.uci)) return;
-      startReview({ uci: meta.uci, white: meta.white, black: meta.black, result: meta.result });
+      startReview({ fen: meta.fen, uci: meta.uci, white: meta.white, black: meta.black, result: meta.result });
     });
     box.append(btn);
   }
@@ -915,6 +924,7 @@ function render() {
 
 // 지금 포지션의 평가: 본 기보는 일괄 분석 값을, 변화수는 실시간 엔진의 첫 줄을 쓴다.
 function curEval() {
+  if (atTerminalEnd()) return state.game.terminal;
   if (!inVar() && state.evals[state.ply]) return state.evals[state.ply];
   if (live.fen === curFen() && live.lines[0]) return live.lines[0];
   return null;
@@ -1230,7 +1240,7 @@ function renderLines() {
   const lines = ready ? live.lines.slice(0, liveLines).filter(Boolean) : [];
   const depth = lines.length ? Math.max(...lines.map((l) => l.depth)) : 0;
   const key = JSON.stringify([
-    fen, liveLines, live.error,
+    fen, atTerminalEnd(), liveLines, live.error,
     lines.map((l) => [l.depth, l.cp, l.mate, l.pv.slice(0, 8).join(' ')]),
   ]);
   if (key === linesKey) return;
@@ -1248,6 +1258,10 @@ function renderLines() {
   head.append(el('span', '', '엔진 추천 · 누르면 이어 둠'), right);
   box.append(head);
 
+  if (atTerminalEnd() && state.game.terminal.cp === 0) {
+    box.append(el('div', 'empty', '무승부로 끝난 포지션입니다.'));
+    return;
+  }
   if (live.error) {
     box.append(el('div', 'empty', '엔진 오류: ' + live.error));
     return;
@@ -1878,6 +1892,7 @@ $('reanalyzeBtn').addEventListener('click', () => {
     return;
   }
   const input = {
+    fen: game.positions[0],
     uci: game.moves.map((m) => m.lan),
     white: game.white,
     black: game.black,

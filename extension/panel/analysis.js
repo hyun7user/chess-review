@@ -14,8 +14,8 @@ function tokensToSans(text) {
     .filter((t) => t && !/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(t));
 }
 
-function playUci(list) {
-  const chess = new Chess();
+function playUci(list, fen) {
+  const chess = new Chess(fen);
   for (const uci of list) {
     chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
   }
@@ -199,7 +199,7 @@ export function buildGame(input) {
 
   if (Array.isArray(input.uci) || Array.isArray(input.sans)) {
     let ok = false;
-    for (const play of [() => playUci(input.uci), () => playSans(input.sans)]) {
+    for (const play of [() => playUci(input.uci, input.fen), () => playSans(input.sans)]) {
       try {
         chess = play();
         ok = chess.history().length > 0;
@@ -212,10 +212,15 @@ export function buildGame(input) {
   } else {
     const text = String(input.pgn || '').trim();
     if (!text) throw new Error('기보가 비어 있습니다.');
+    const body = text.replace(/\{[^}]*\}|;[^\n]*/g, ' ').trim();
+    if (/\[Result\s+"\*"\s*\]/i.test(body) || body.endsWith('*')) {
+      throw new Error('진행 중인 기보입니다. 대국이 끝난 뒤 최종 결과가 있는 PGN을 넣어 주세요.');
+    }
     try {
       chess.loadPgn(text);
       headers = (chess.getHeaders ? chess.getHeaders() : chess.header()) || {};
     } catch {
+      if (/\[FEN\s/i.test(text)) throw new Error('시작 위치와 기보가 일치하지 않습니다.');
       chess = new Chess();
     }
     if (chess.history().length === 0) {
@@ -236,9 +241,19 @@ export function buildGame(input) {
   const positions = [verbose[0].before, ...verbose.map((v) => v.after)];
   const moves = verbose.map(shape);
 
-  // 마지막 포지션에 둘 수가 없으면 엔진에 넣지 않고 직접 판정한다.
+  let result = input.result || headers.Result || '';
+  if (result === '½-½') result = '1/2-1/2';
+  if (!['1-0', '0-1', '1/2-1/2'].includes(result)) {
+    result = String(input.pgn || '').trim().match(/(?:^|\s)(1-0|0-1|1\/2-1\/2)$/)?.[1] || '';
+    if (chess.isCheckmate()) result = chess.turn() === 'w' ? '0-1' : '1-0';
+    else if (chess.isStalemate() || chess.isInsufficientMaterial()) result = '1/2-1/2';
+    if (!result && input.pgn) throw new Error('기보 끝에 대국 결과가 필요합니다. 1-0, 0-1 또는 1/2-1/2를 확인해 주세요.');
+  }
+
+  // 반복과 50수 규칙은 실제로 무승부가 확정된 경우에만 적용한다.
+  const drawn = result === '1/2-1/2' && chess.isDraw();
   let terminal = null;
-  if (chess.moves().length === 0) {
+  if (drawn || chess.isInsufficientMaterial() || chess.moves().length === 0) {
     terminal = chess.isCheckmate()
       ? { depth: 99, cp: null, mate: null, mated: chess.turn(), pv: [], bestmove: null, second: null }
       : { depth: 99, cp: 0, mate: null, pv: [], bestmove: null, second: null };
@@ -251,7 +266,7 @@ export function buildGame(input) {
     terminal,
     white: name(input.white) || name(headers.White) || '백',
     black: name(input.black) || name(headers.Black) || '흑',
-    result: input.result || (headers.Result && headers.Result !== '*' ? headers.Result : ''),
+    result,
   };
 }
 
@@ -868,6 +883,15 @@ export const DEPTH_PRESETS = {
   },
 };
 
+export function canReuseAnalysis(saved, game, preset) {
+  const modes = ['fast', 'standard', 'deep'];
+  return saved?.v === 4 && modes.includes(preset) &&
+    modes.indexOf(saved.preset) >= modes.indexOf(preset) &&
+    saved.meta?.result === game.result &&
+    Array.isArray(saved.evals) && saved.evals.length === game.positions.length &&
+    saved.evals.every(e => e && (Number.isFinite(e.cp) || Number.isFinite(e.mate) || e.mated));
+}
+
 // 1차로 전체를 얕게 훑고, 의심 가는 수의 앞뒤 포지션만 깊게 다시 본다.
 export async function runAnalysis(game, engine, { preset = 'standard', opening = null, isCancelled, onEval, onPhase } = {}) {
   const limits = DEPTH_PRESETS[preset] || DEPTH_PRESETS.standard;
@@ -875,9 +899,19 @@ export async function runAnalysis(game, engine, { preset = 'standard', opening =
   const evals = new Array(n).fill(null);
   const cancelled = () => (typeof isCancelled === 'function' ? !!isCancelled() : false);
 
+  // 반복 판정에 필요한 마지막 폰 이동 또는 잡기 이후의 수순을 엔진에 전달한다.
+  const historyStart = [];
+  let base = 0;
+  for (let i = 0; i < n; i++) {
+    if (game.positions[i].split(' ')[4] === '0') base = i;
+    historyStart.push(base);
+  }
   const evalAt = async (i, lim) => {
     if (i === n - 1 && game.terminal) return game.terminal;
-    return toWhite(await engine.evaluate(game.positions[i], lim), game.positions[i]);
+    const start = historyStart[i];
+    const moves = game.moves.slice(start, i).map(m => m.lan);
+    const raw = await engine.evaluate(game.positions[start], { ...lim, moves });
+    return toWhite(raw, game.positions[i]);
   };
 
   onPhase?.({ phase: 1, done: 0, total: n });
@@ -968,6 +1002,9 @@ export function exportAnnotatedPgn(game, evals, judged, opening = null) {
     pgnHeader('Result', result),
     pgnHeader('Annotator', '체스 복기 (Stockfish 19 lite)'),
   ];
+  if (game.positions[0] !== new Chess().fen()) {
+    headers.push(pgnHeader('SetUp', '1'), pgnHeader('FEN', game.positions[0]));
+  }
   if (open && open.eco) headers.push(pgnHeader('ECO', open.eco));
   if (open && open.name) headers.push(pgnHeader('Opening', open.name));
 

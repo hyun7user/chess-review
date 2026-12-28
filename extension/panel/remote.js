@@ -59,6 +59,9 @@ async function getText(url, accept) {
   } catch {
     return { status: 0, text: '' };
   }
+  if (res.status === 429) {
+    throw new LinkError('요청이 너무 많습니다. 잠시 기다린 뒤 다시 시도해 주세요.');
+  }
   return { status: res.status, text: res.ok ? await res.text() : '' };
 }
 
@@ -70,7 +73,6 @@ async function fromLichess(link) {
     : `https://lichess.org/game/export/${link.id}?clocks=false&evals=false&opening=false&literate=false`;
   const { status, text } = await getText(url, 'application/x-chess-pgn');
   if (status === 404) throw new LinkError('lichess에서 그 게임을 찾지 못했습니다. 링크를 확인해 주세요.');
-  if (status === 429) throw new LinkError('lichess가 잠시 요청을 막았습니다. 1분쯤 뒤에 다시 해 주세요.');
   if (!text) throw new LinkError('lichess에서 기보를 받지 못했습니다. 인터넷 연결을 확인해 주세요.');
   requireFinished(text);
   return { pgn: text, flipped: !!link.black };
@@ -141,6 +143,7 @@ async function chesscomArchive(link, user) {
   const target = Number(link.id);
   for (const month of months.slice(-MONTHS_BACK).reverse()) {
     const res = await getText(month);
+    if (!res.status || res.status >= 500) throw new LinkError('월별 기록을 받지 못했습니다. 잠시 뒤에 다시 시도해 주세요.');
     let games;
     try {
       games = JSON.parse(res.text).games || [];
@@ -230,6 +233,7 @@ async function recentChesscom(user, max) {
   for (const month of months.slice(-3).reverse()) {
     if (out.length >= max) break;
     const res = await getText(month);
+    if (!res.status || res.status >= 500) throw new LinkError('월별 기록을 받지 못했습니다. 잠시 뒤에 다시 시도해 주세요.');
     if (!res.text) continue;
     let games;
     try {
@@ -270,7 +274,6 @@ async function recentLichess(user, max) {
     `?max=${max}&pgnInJson=true&opening=true&perfType=bullet,blitz,rapid,classical,correspondence&ongoing=false`;
   const { status, text } = await getText(url, 'application/x-ndjson');
   if (status === 404) throw new LinkError(`lichess에 "${user}" 사용자가 없습니다.`);
-  if (status === 429) throw new LinkError('lichess가 잠시 요청을 막았습니다. 1분쯤 뒤에 다시 해 주세요.');
   if (status === 0) throw new LinkError('lichess에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.');
   if (status !== 200) throw new LinkError('lichess에서 최근 게임을 받지 못했습니다. 잠시 뒤에 다시 해 주세요.');
   if (!text) return [];

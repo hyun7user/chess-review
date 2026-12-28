@@ -104,10 +104,16 @@
     return found.size === 1 ? [...found.values()][0] : null;
   }
 
+  let retryAfter = 0;
   async function fetchRecord(ref) {
+    if (Date.now() < retryAfter) return null;
     for (const kind of ref.kind ? [ref.kind] : ['live', 'daily']) {
       try {
         const res = await fetch(`/callback/${kind}/game/${ref.id}`, { credentials: 'include' });
+        if (res.status === 429) {
+          retryAfter = Date.now() + 60000;
+          return null;
+        }
         if (!res.ok) continue;
         const data = await res.json();
         const g = data && data.game;
@@ -163,21 +169,22 @@
     };
   }
 
-  // 페이지 상태: 'playing'(대국 중) / 'finished'(끝난 게임) / 'none'(게임 없음)
+  // unknown은 대국 화면이지만 아직 종료 여부를 확인할 수 없는 상태다.
   // 화면(수 목록·결과 표시)으로 먼저 판단하고, 화면으로 알 수 없으면 사이트 기록이 "끝났다"고 한 게임만 끝난 것으로 본다.
   let stickyKey = null; // 한 번 끝난 걸 확인한 게임
   let stickyMoves = 0; // 그때의 수 개수(수가 더 생기면 끝난 게임이 아니다)
   function readState() {
-    const page = onGamePage();
+    const ref = gameRef();
+    const page = onGamePage() || !!ref;
     const sans = page ? readMoves() : [];
-    const ref = page ? gameRef() : null;
     const rec = ref ? peekRecord(ref) : null;
 
     if (sans.length === 0) {
       // 수 목록을 못 읽는 화면(구조가 다른 보기 등)이라도 기록이 있으면 그걸로 띄운다.
       if (rec) return { kind: 'finished', key: 'game|' + ref.id, moves: 0, game: gameFromRecord(rec, []) };
       if (ref) requestRecord(ref);
-      return { kind: 'none' };
+      // 대국 화면이 로딩 중이거나 기록 확인에 실패하면 수동 패널도 닫는다.
+      return { kind: page ? 'unknown' : 'none' };
     }
 
     const key = ref ? 'game|' + ref.id : location.pathname + '|' + sans.join(' ');
@@ -370,7 +377,11 @@
   // 도구 막대 아이콘: 패널을 열고 닫는다. 대국 중에는 열지 않는다.
   api.runtime.onMessage?.addListener((msg) => {
     if (!msg || msg.type !== 'toggle-panel') return;
-    if (root) return hidden ? reopenPanel() : closePanel();
+    if (root) {
+      check();
+      if (root) return hidden ? reopenPanel() : closePanel();
+      return;
+    }
     const open = (state) => {
       stickyKey = state.key;
       stickyMoves = state.moves;
@@ -385,13 +396,10 @@
       if (state.kind === 'none') openPanel(null, MANUAL);
       return;
     }
-    requestRecord(ref, true).then((rec) => {
-      if (root) return;
+    requestRecord(ref, true).then(() => {
+      if (root || gameRef()?.id !== ref.id) return;
       const now = readState();
       if (now.kind === 'finished') open(now);
-      else if (now.kind !== 'none') return; // 화면은 대국 중으로 보인다: 열지 않는다
-      else if (rec) open({ key: 'game|' + ref.id, moves: 0, game: gameFromRecord(rec, []) });
-      else openPanel(null, MANUAL);
     });
   });
 
@@ -400,7 +408,7 @@
   function check() {
     const state = readState();
 
-    if (state.kind === 'playing') {
+    if (state.kind === 'playing' || state.kind === 'unknown') {
       // 진행 중이거나 새 대국이 시작됐다. 엔진이 돌고 있었다면 여기서 같이 꺼진다.
       stickyKey = dismissedKey = null;
       removePanel();
@@ -409,9 +417,7 @@
     }
 
     if (state.kind === 'none') {
-      // 도구 막대로 직접 연 패널(빈 패널, 또는 이 주소의 게임 기록으로 연 패널)은 그대로 둔다.
-      const ref = gameRef();
-      if (shownKey === MANUAL || (ref && shownKey === 'game|' + ref.id)) return;
+      if (shownKey === MANUAL) return;
       stickyKey = dismissedKey = null;
       removePanel();
       removeFab();
