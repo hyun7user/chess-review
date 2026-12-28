@@ -12,6 +12,8 @@ import { Engine, nullMoveFen } from './engine.js';
 import { Board } from './board.js';
 import { PIECES } from './pieces.js';
 import { parseGameLink, fetchGame, fetchRecentGames, LinkError } from './remote.js';
+import { PERSONAS, PERSONA_META, isChesuni, avatarWebpUrl, avatarSvgDataUrl } from './personas.js';
+import { createVoicePlayer } from './voice.js';
 
 const params = new URLSearchParams(location.search);
 const embedded = params.has('embed');
@@ -80,7 +82,9 @@ const DEPTH_KEY = 'chess-review-depth';
 const LINES_KEY = 'chess-review-lines';
 const SOUND_KEY = 'chess-review-sound';
 const ARROWS_KEY = 'chess-review-arrows';
-const THEMES = ['classic', 'wood', 'blue', 'slate'];
+const PERSONA_KEY = 'chess-review-persona';
+const VOICE_KEY = 'chess-review-voice';
+const THEMES = ['classic', 'wood', 'blue', 'slate', 'chesuni'];
 const LAYOUTS = ['auto', 'mobile', 'tablet', 'desktop'];
 
 let theme = readStore(THEME_KEY, 'classic');
@@ -93,6 +97,12 @@ let liveLines = Number(readStore(LINES_KEY, '3'));
 if (![1, 2, 3].includes(liveLines)) liveLines = 3;
 let soundOn = readStore(SOUND_KEY, 'on') !== 'off';
 let arrowsOn = readStore(ARROWS_KEY, 'on') !== 'off';
+let persona = readStore(PERSONA_KEY, 'default');
+if (!PERSONAS.includes(persona)) persona = 'default';
+let voiceOn = readStore(VOICE_KEY, 'on') !== 'off';
+
+const voice = createVoicePlayer();
+voice.onChange((playing) => syncVoiceUI(playing));
 
 const board = new Board($('board'));
 const newEngine = () =>
@@ -142,6 +152,25 @@ function setTheme(name) {
   theme = THEMES.includes(name) ? name : 'classic';
   writeStore(THEME_KEY, theme);
   paintTheme();
+  if (theme === 'chesuni' && persona === 'default') {
+    setPersona('chesuni-mild');
+    showToast('체순이 테마와 코치가 켜졌습니다!');
+  }
+}
+
+function paintPersona() {
+  document.querySelectorAll('#personaGroup .seg-opt').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.persona === persona);
+  });
+}
+function setPersona(name) {
+  persona = PERSONAS.includes(name) ? name : 'default';
+  writeStore(PERSONA_KEY, persona);
+  paintPersona();
+  if (!isChesuni(persona)) voice.stop();
+  lastSpokenKey = '';
+  detailKey = '';
+  if (state.game) scheduleRender();
 }
 
 function paintLayout() {
@@ -230,8 +259,39 @@ function playMoveSound(move, cls, reverse = false) {
 
 if (snd) snd.watch(document);
 
+const unlockVoice = () => {
+  voice.unlock();
+};
+document.addEventListener('pointerdown', unlockVoice, { once: true, passive: true });
+document.addEventListener('keydown', unlockVoice, { once: true });
+
 function renderSoundBtn() {
   $('soundBtn').textContent = soundOn ? '소리 켬' : '소리 끔';
+}
+
+function renderVoiceBtn() {
+  const btn = $('voiceBtn');
+  if (!btn) return;
+  btn.textContent = voiceOn ? '음성 켬' : '음성 끔';
+  btn.setAttribute('aria-pressed', String(voiceOn));
+}
+
+function toggleVoice() {
+  voiceOn = !voiceOn;
+  writeStore(VOICE_KEY, voiceOn ? 'on' : 'off');
+  renderVoiceBtn();
+  if (voiceOn) voice.unlock();
+  else voice.stop();
+}
+
+function syncVoiceUI(playing) {
+  document.querySelectorAll('.coach-avatar').forEach((img) => {
+    img.classList.toggle('speaking', !!playing);
+  });
+  document.querySelectorAll('.voice-btn').forEach((btn) => {
+    btn.classList.toggle('playing', !!playing);
+    btn.textContent = playing ? '⏹ 중지' : '🔊 듣기';
+  });
 }
 
 // ---------- 지금 보는 포지션의 엔진 추천(여러 줄) ----------
@@ -613,14 +673,14 @@ function ensureSummary() {
   return value;
 }
 
-let coachMemo = { game: null, ply: -1, judged: null, value: null };
+let coachMemo = { game: null, ply: -1, judged: null, persona: null, value: null };
 function coachForCurrent() {
   const { game, ply, judged, evals } = state;
-  if (coachMemo.game === game && coachMemo.ply === ply && coachMemo.judged === judged) {
+  if (coachMemo.game === game && coachMemo.ply === ply && coachMemo.judged === judged && coachMemo.persona === persona) {
     return coachMemo.value;
   }
-  const value = explainMove(game, ply, evals, judged, state.opening);
-  coachMemo = { game, ply, judged, value };
+  const value = explainMove(game, ply, evals, judged, state.opening, { persona });
+  coachMemo = { game, ply, judged, persona, value };
   return value;
 }
 
@@ -650,6 +710,7 @@ function setTab(tab) {
   if (state.tab === tab) return;
   const prev = state.tab;
   stopAuto();
+  if (prev === 'review' && tab !== 'review') voice.stop();
   applyTab(tab);
   if (prev === 'train') trainer.leave();
   if (tab === 'train') trainer.enter();
@@ -690,6 +751,10 @@ const trainer = createTrainer($('trainCard'), {
   goToPuzzle,
   exitPuzzle,
   playSound: (kind) => playSoundKind(kind === 'correct' ? 'correct' : 'wrong', false),
+  getPersona: () => persona,
+  playVoice: (id) => {
+    if (voiceOn && isChesuni(persona) && id) voice.play(id, { immediate: true });
+  },
 });
 
 function syncTrainer() {
@@ -724,6 +789,8 @@ async function startReview(input) {
   if (state.engine) state.engine.terminate();
   liveStop();
   stopAuto();
+  voice.stop();
+  lastSpokenKey = '';
   threatEpoch++;
   threatBoardKey = '__init__';
   trainer.reset();
@@ -759,7 +826,7 @@ async function startReview(input) {
   detailKey = '';
   linesKey = '';
   summaryMemo = { game: null, judged: null, value: null };
-  coachMemo = { game: null, ply: -1, judged: null, value: null };
+  coachMemo = { game: null, ply: -1, judged: null, persona: null, value: null };
   summaryRenderedGame = null;
   summaryRenderedJudged = null;
   lastScrolledPly = -1;
@@ -846,6 +913,7 @@ function showLoader(error) {
   state.trainHint = null;
   state.trainRevealArrow = null;
   stopAuto();
+  voice.stop();
   liveStop();
   threatEpoch++;
   threatBoardKey = '__init__';
@@ -877,6 +945,7 @@ function setOverGame(value) {
 function openLoaderOver() {
   if (!state.game) return showLoader();
   stopAuto();
+  voice.stop();
   setLoadTab('pgn');
   $('review').hidden = true;
   $('loader').hidden = false;
@@ -1147,6 +1216,7 @@ function nextBest() {
 }
 
 let detailKey = '';
+let lastSpokenKey = '';
 function renderDetail() {
   const { game, ply, judged, evals } = state;
   const box = $('detail');
@@ -1195,11 +1265,14 @@ function renderDetail() {
   const coach = coachForCurrent();
   const key = JSON.stringify([
     'main', state.runId, ply, move && move.san,
+    persona,
     j && [j.cls, j.drop, j.isBest],
     evalLabel(evals[ply]),
     coach && coach.headline,
     coach && coach.explanation,
     coach && coach.motifs,
+    coach && coach.mood,
+    coach && coach.voiceId,
     coach && coach.bestAlt && [coach.bestAlt.san, coach.bestAlt.pv],
     coach && coach.refutation && [coach.refutation.san, coach.refutation.pv],
   ]);
@@ -1218,11 +1291,55 @@ function renderDetail() {
     return;
   }
 
-  const pCoach = el('p', 'coach');
-  pCoach.append(el('strong', '', coach.headline || ''));
-  box.append(pCoach);
+  if (isChesuni(persona)) {
+    const wrap = el('div', 'coach-wrap');
+    const avatarBox = el('div', 'coach-avatar-box');
+    const mood = coach.mood || 'smug';
+    const img = document.createElement('img');
+    const anim = mood === 'panic' || mood === 'sweat' ? ' anim-shake' : mood === 'happy' || mood === 'brilliant' ? ' anim-pop' : '';
+    img.className = `coach-avatar mood-${mood}${anim}`;
+    img.alt = '체순이';
+    img.src = avatarWebpUrl(mood);
+    img.onerror = () => {
+      img.onerror = null;
+      img.src = avatarSvgDataUrl(mood);
+    };
+    avatarBox.append(img);
+    wrap.append(avatarBox);
 
-  if (coach.explanation) box.append(el('p', 'explain', coach.explanation));
+    const bubble = el('div', 'coach-bubble');
+    const nameRow = el('div', 'coach-name-row');
+    const name = el('span', 'coach-name', persona === 'chesuni-spicy' ? '체순이 · 매운맛' : '체순이');
+    name.title = PERSONA_META[persona]?.label || persona;
+    const vbtn = el('button', 'voice-btn', '🔊 듣기');
+    vbtn.type = 'button';
+    vbtn.disabled = !coach.voiceId;
+    vbtn.title = '체순이 음성 듣기';
+    vbtn.addEventListener('click', () => {
+      if (!coach.voiceId) return;
+      if (voice.isPlaying()) {
+        voice.stop();
+        return;
+      }
+      voice.unlock();
+      voice.play(coach.voiceId, { immediate: true });
+    });
+    nameRow.append(name, vbtn);
+    bubble.append(nameRow);
+
+    const pCoach = el('p', 'coach');
+    pCoach.append(el('strong', '', coach.headline || ''));
+    bubble.append(pCoach);
+    if (coach.explanation) bubble.append(el('p', 'explain', coach.explanation));
+    wrap.append(bubble);
+    box.append(wrap);
+  } else {
+    const pCoach = el('p', 'coach');
+    pCoach.append(el('strong', '', coach.headline || ''));
+    box.append(pCoach);
+
+    if (coach.explanation) box.append(el('p', 'explain', coach.explanation));
+  }
 
   if (Array.isArray(coach.motifs) && coach.motifs.length) {
     const row = el('div', 'motif-row');
@@ -1247,6 +1364,24 @@ function renderDetail() {
       row.append(btn);
     }
     box.append(row);
+  }
+
+  syncVoiceUI(voice.isPlaying());
+
+  const speakKey = `${state.runId}|${ply}|${persona}`;
+  if (
+    state.tab === 'review' &&
+    !inVar() &&
+    ply > 0 &&
+    isChesuni(persona) &&
+    voiceOn &&
+    !state.auto &&
+    !trainer.isMasking() &&
+    coach.voiceId &&
+    speakKey !== lastSpokenKey
+  ) {
+    lastSpokenKey = speakKey;
+    voice.play(coach.voiceId, { debounceMs: 220 });
   }
 }
 
@@ -1884,6 +2019,9 @@ document.addEventListener('click', (e) => {
 document.querySelectorAll('.theme-swatch').forEach((btn) => {
   btn.addEventListener('click', () => setTheme(btn.dataset.theme));
 });
+document.querySelectorAll('#personaGroup .seg-opt').forEach((btn) => {
+  btn.addEventListener('click', () => setPersona(btn.dataset.persona));
+});
 document.querySelectorAll('#layoutGroup .seg-opt').forEach((btn) => {
   btn.addEventListener('click', () => setLayout(btn.dataset.layout));
 });
@@ -1902,6 +2040,7 @@ $('soundBtn').addEventListener('click', () => {
     playSoundKind('move', false);
   }
 });
+$('voiceBtn').addEventListener('click', toggleVoice);
 $('reanalyzeBtn').addEventListener('click', () => {
   closeSettings();
   const game = state.game;
@@ -2066,7 +2205,9 @@ paintTheme();
 paintLayout();
 paintDepth();
 paintLines();
+paintPersona();
 renderSoundBtn();
+renderVoiceBtn();
 renderThreatBtn();
 stopAuto();
 applyTab('review');

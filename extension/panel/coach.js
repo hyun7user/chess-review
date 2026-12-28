@@ -1,4 +1,5 @@
 import { Chess } from './vendor/chess.js';
+import { isChesuni, moodFor, personaCopy, voiceClipId } from './personas.js';
 
 const PIECE_KO = { p: '폰', n: '나이트', b: '비숍', r: '룩', q: '퀸', k: '킹' };
 const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
@@ -374,7 +375,7 @@ function buildExplanation(cls, info, j, opening, openingName, ply) {
   return parts.join(' ');
 }
 
-export function explainMove(game, ply, evals, judged, opening) {
+export function explainMove(game, ply, evals, judged, opening, opts = {}) {
   if (!game || !Array.isArray(game.moves) || !Array.isArray(game.positions)) return null;
   if (!Number.isInteger(ply) || ply <= 0 || ply > game.moves.length) return null;
 
@@ -587,8 +588,29 @@ export function explainMove(game, ply, evals, judged, opening) {
   if (cls === 'book') addMotif('오프닝 이론');
   if (cls === 'tricky') addMotif('까다로운 압박');
 
-  const headline = buildHeadline(cls, info, openingName);
-  const explanation = buildExplanation(cls, info, j, opening, openingName, ply);
+  let headline = buildHeadline(cls, info, openingName);
+  let explanation = buildExplanation(cls, info, j, opening, openingName, ply);
+
+  const persona = opts?.persona || 'default';
+  const isStalemate = !!(
+    newChess &&
+    typeof newChess.isStalemate === 'function' &&
+    newChess.isStalemate()
+  );
+  let mood = moodFor(cls, { deliveredMate, allowedMate });
+  let voiceId = null;
+
+  if (isChesuni(persona)) {
+    const personaInfo = { ...info, sacType, isStalemate };
+    const copy = personaCopy(persona, cls, personaInfo, openingName, explanation, ply);
+    if (copy) {
+      headline = copy.headline ?? headline;
+      explanation = copy.explanation ?? explanation;
+      if (copy.mood) mood = copy.mood;
+      voiceId =
+        copy.voiceId ?? voiceClipId(persona, cls, personaInfo, openingName, ply);
+    }
+  }
 
   return {
     headline,
@@ -596,5 +618,8 @@ export function explainMove(game, ply, evals, judged, opening) {
     motifs: motifs.slice(0, 3),
     refutation: refutation ? { san: refutation.san, line: refutation.line, pv: refutation.pv } : null,
     bestAlt: bestAlt ? { san: bestAlt.san, line: bestAlt.line, pv: bestAlt.pv } : null,
+    mood,
+    voiceId: voiceId || null,
+    persona,
   };
 }

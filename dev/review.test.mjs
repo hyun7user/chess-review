@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { explainMove } from '../extension/panel/coach.js';
+import { avatarSvgDataUrl, trainerCopy } from '../extension/panel/personas.js';
 import {
   canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
   collectLines, preferEvaluation, judge, summarize, searchPosition,
@@ -157,4 +158,108 @@ test('Nf6 직전 최선과 직후 응징을 구분하고 판정과 정확도를 
   assert.equal(coach.refutation.pv[0], evals[6].bestmove);
   assert.ok(summarize(game, judged).b.accuracy < old.b.accuracy);
   assert.deepEqual(searchPosition(game, 6).moves, ['f1c4', 'b8c6', 'd1h5', 'g8f6']);
+});
+
+test('체순이 해설: 순한맛·매운맛 문구, 표정, 보이스 클립과 분석 사실 유지', () => {
+  const validMoods = new Set(['brilliant', 'happy', 'book', 'smug', 'sweat', 'panic']);
+
+  // 런던 시스템 정석 이론수 → 오프닝 이스터에그 보이스
+  const LondonGame = buildGame({ pgn: '1. d4 d5 2. Bf4 Nf6 3. e3 e6 1-0' });
+  const LondonEvals = LondonGame.positions.map(() => ({ cp: 25, pv: [], depth: 12, mate: null }));
+  const LondonJudged = LondonGame.moves.map(() => ({ cls: 'good', drop: 0, before: 50, after: 50 }));
+  LondonJudged[0] = { cls: 'book', drop: 0, before: 50, after: 50 };
+  const london = { name: 'London System', eco: 'D02', bookPly: 6 };
+  const mildBook = explainMove(LondonGame, 1, LondonEvals, LondonJudged, london, { persona: 'chesuni-mild' });
+  const spicyBook = explainMove(LondonGame, 1, LondonEvals, LondonJudged, london, { persona: 'chesuni-spicy' });
+  assert.notEqual(mildBook.headline, spicyBook.headline);
+  assert.equal(mildBook.voiceId, 'mild/opening_london');
+  assert.equal(spicyBook.voiceId, 'spicy/opening_london');
+  assert.equal(mildBook.mood, 'book');
+  assert.equal(spicyBook.mood, 'book');
+  assert.match(mildBook.headline, /런던/);
+  assert.match(spicyBook.headline, /런던/);
+
+  // 룩 희생 브릴리언트 → brilliant_rook 보이스
+  const sacGame = buildGame({ pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 1-0' });
+  const sacEvals = sacGame.positions.map(() => ({ cp: 20, pv: [], depth: 12, mate: null }));
+  const sacJudged = sacGame.moves.map(() => ({ cls: 'good', drop: 0, before: 50, after: 50 }));
+  const sacPly = 11;
+  assert.equal(sacGame.moves[sacPly - 1].san, 'Re1');
+  sacJudged[sacPly - 1] = {
+    cls: 'brilliant',
+    drop: 0,
+    before: 50,
+    after: 50,
+    sacrifice: { isSacrifice: true, sacrificedPiece: 'r' },
+  };
+  const mildSac = explainMove(sacGame, sacPly, sacEvals, sacJudged, null, { persona: 'chesuni-mild' });
+  const spicySac = explainMove(sacGame, sacPly, sacEvals, sacJudged, null, { persona: 'chesuni-spicy' });
+  assert.notEqual(mildSac.headline, spicySac.headline);
+  assert.equal(mildSac.voiceId, 'mild/brilliant_rook');
+  assert.equal(spicySac.voiceId, 'spicy/brilliant_rook');
+  assert.equal(mildSac.mood, 'brilliant');
+  assert.equal(spicySac.mood, 'brilliant');
+  assert.ok(validMoods.has(mildSac.mood) && validMoods.has(spicySac.mood));
+
+  // 블런더 해설에도 승률 하락·응징 SAN·대안 SAN 이 그대로 남는다.
+  const badGame = mateGame();
+  const badEvals = Array(badGame.positions.length).fill(null);
+  badEvals[5] = preferEvaluation(score('g8f6', 10), score('g7g6', 22), true);
+  badEvals[6] = preferEvaluation(score('h5h4', 10), { ...score('h5f7', 22), cp: null, mate: 1 }, true);
+  const badJudged = judge(badGame, badEvals);
+  const mildBad = explainMove(badGame, 6, badEvals, badJudged, null, { persona: 'chesuni-mild' });
+  const spicyBad = explainMove(badGame, 6, badEvals, badJudged, null, { persona: 'chesuni-spicy' });
+  assert.notEqual(mildBad.headline, spicyBad.headline);
+  assert.equal(mildBad.mood, 'panic');
+  assert.equal(spicyBad.mood, 'panic');
+  assert.equal(mildBad.voiceId, 'mild/blunder_1');
+  assert.equal(spicyBad.voiceId, 'spicy/blunder_1');
+  assert.ok(spicyBad.explanation.includes('Qxf7#'));
+  assert.ok(spicyBad.explanation.includes('g6'));
+  assert.match(spicyBad.explanation, /승률이 .*%/);
+
+  // 기본 페르소나는 기존 문구를 그대로 유지하고 보이스가 없다.
+  const base = explainMove(badGame, 6, badEvals, badJudged, null);
+  assert.equal(base.persona, 'default');
+  assert.equal(base.voiceId, null);
+  assert.equal(base.headline, '치명적인 블런더! 상대에게 강제 체크메이트를 허용했습니다.');
+});
+
+test('체순이 SVG 아바타가 6개 표정별 유효한 데이터 URL 생성', () => {
+  const moods = ['brilliant', 'happy', 'book', 'smug', 'sweat', 'panic'];
+  const prefix = 'data:image/svg+xml;charset=utf-8,';
+  const urls = moods.map((m) => avatarSvgDataUrl(m));
+  urls.forEach((url, i) => {
+    assert.ok(url.startsWith(prefix), `${moods[i]} prefix`);
+    const svg = decodeURIComponent(url.slice(prefix.length));
+    assert.ok(svg.startsWith('<svg'), `${moods[i]} svg open`);
+    assert.ok(svg.endsWith('</svg>'), `${moods[i]} svg close`);
+    assert.ok(svg.includes('viewBox="0 0 128 128"'), `${moods[i]} viewBox`);
+    assert.ok(svg.includes('#67b8a8'), `${moods[i]} mint eyes`);
+    assert.ok(svg.includes('#f09ab0'), `${moods[i]} pink blush`);
+    assert.ok(svg.includes('#2b2d35') && svg.includes('#f0ece3'), `${moods[i]} split hair`);
+  });
+  assert.equal(new Set(urls).size, moods.length);
+});
+
+test('체순이 훈련 코치 문구와 보이스 클립이 트랙별로 구분됨', () => {
+  const validMoods = new Set(['brilliant', 'happy', 'book', 'smug', 'sweat', 'panic']);
+  assert.equal(trainerCopy('default', 'correct'), null);
+  const expectedVoice = {
+    prompt: null,
+    correct: 'train_correct',
+    wrong: 'train_wrong',
+    hint: 'train_hint',
+    done: 'mate_1',
+  };
+  for (const kind of Object.keys(expectedVoice)) {
+    const mild = trainerCopy('chesuni-mild', kind, { square: 'e4' });
+    const spicy = trainerCopy('chesuni-spicy', kind, { square: 'e4' });
+    assert.ok(mild && spicy, kind);
+    assert.ok(mild.text.length > 0 && spicy.text.length > 0, `${kind} text`);
+    assert.notEqual(mild.text, spicy.text, `${kind} distinct`);
+    assert.ok(validMoods.has(mild.mood) && validMoods.has(spicy.mood), `${kind} mood`);
+    assert.equal(mild.voiceId, expectedVoice[kind] ? `mild/${expectedVoice[kind]}` : null);
+    assert.equal(spicy.voiceId, expectedVoice[kind] ? `spicy/${expectedVoice[kind]}` : null);
+  }
 });

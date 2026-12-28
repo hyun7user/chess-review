@@ -34,6 +34,18 @@ body[data-theme="classic"] { --sq-light: #ebecd0; --sq-dark: #739552; }
 body[data-theme="wood"] { --sq-light: #e8cfa8; --sq-dark: #a67247; }
 body[data-theme="blue"] { --sq-light: #dee3e6; --sq-dark: #6d8ca6; }
 body[data-theme="slate"] { --sq-light: #c8cdd3; --sq-dark: #5c6672; }
+body[data-theme="chesuni"] {
+  --sq-light: #ebe8e1;
+  --sq-dark: #74757c;
+  --bg: #1b1b1e;
+  --surface: #252529;
+  --surface-2: #2f3036;
+  --line: #3c3d45;
+  --line-hi: #50525c;
+  --accent: #67b8a8;
+  --accent-hi: #7ecbbd;
+  --accent-ink: #0c1d1a;
+}
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -193,7 +205,7 @@ select { color-scheme: dark; }
 .set-group { display: grid; gap: 7px; }
 .set-label { font-size: 11px; font-weight: 700; color: var(--dim); letter-spacing: 0.02em; }
 
-.theme-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.theme-swatches { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
 .theme-swatch {
   display: flex;
   flex-direction: column;
@@ -238,6 +250,14 @@ select { color-scheme: dark; }
 .theme-swatch[data-theme="slate"] .swatch i:nth-child(4) { background: #c8cdd3; }
 .theme-swatch[data-theme="slate"] .swatch i:nth-child(2),
 .theme-swatch[data-theme="slate"] .swatch i:nth-child(3) { background: #5c6672; }
+.theme-swatch[data-theme="chesuni"] .swatch {
+  border-color: rgba(103, 184, 168, 0.55);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(103, 184, 168, 0.16);
+}
+.theme-swatch[data-theme="chesuni"] .swatch i:nth-child(1),
+.theme-swatch[data-theme="chesuni"] .swatch i:nth-child(4) { background: #ebe8e1; }
+.theme-swatch[data-theme="chesuni"] .swatch i:nth-child(2),
+.theme-swatch[data-theme="chesuni"] .swatch i:nth-child(3) { background: #74757c; }
 
 .seg-group {
   display: flex;
@@ -879,6 +899,126 @@ select { color-scheme: dark; }
   background: var(--surface-2);
   border: 1px solid var(--line-hi);
   color: #d6d3ca;
+}
+
+/* 체순이 코치 아바타 · 말풍선 */
+.detail .coach-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+}
+.coach-avatar-box {
+  position: relative;
+  flex: none;
+  width: 62px;
+  height: 62px;
+}
+.coach-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 2px solid var(--line-hi);
+  background: #202126;
+  display: block;
+}
+.coach-avatar.mood-brilliant { border-color: var(--c-brilliant); }
+.coach-avatar.mood-happy { border-color: var(--c-best); }
+.coach-avatar.mood-book { border-color: var(--c-book); }
+.coach-avatar.mood-smug { border-color: var(--accent); }
+.coach-avatar.mood-sweat { border-color: var(--c-mistake); }
+.coach-avatar.mood-panic { border-color: var(--c-blunder); }
+.coach-avatar.speaking {
+  box-shadow: 0 0 0 3px rgba(103, 184, 168, 0.35);
+  animation: coachSpeakPulse 1.1s ease-in-out infinite;
+}
+.coach-avatar.anim-pop { animation: coachPop 280ms cubic-bezier(0.2, 1.5, 0.4, 1); }
+.coach-avatar.anim-shake { animation: coachShake 320ms ease-in-out; }
+.coach-bubble {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  position: relative;
+}
+.coach-bubble .coach {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text);
+}
+.coach-bubble .explain {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.52;
+  color: #cfccc4;
+}
+.coach-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.coach-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent-hi);
+  letter-spacing: 0.01em;
+}
+.voice-btn {
+  padding: 1px 7px;
+  font-size: 11px;
+  border-radius: 999px;
+  background: rgba(103, 184, 168, 0.14);
+  border: 1px solid rgba(103, 184, 168, 0.4);
+  color: var(--text);
+}
+.voice-btn:hover {
+  background: rgba(103, 184, 168, 0.24);
+  border-color: rgba(103, 184, 168, 0.65);
+  color: var(--text);
+}
+.voice-btn.playing {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 800;
+}
+.train-coach {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.train-coach .coach-avatar-box {
+  width: 48px;
+  height: 48px;
+}
+.train-coach .coach-avatar { border-radius: 11px; }
+.train-coach-line { min-width: 0; }
+.train-coach .coach-name { margin-bottom: 2px; }
+.train-coach-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+@keyframes coachSpeakPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(103, 184, 168, 0.35); }
+  50% { box-shadow: 0 0 0 6px rgba(103, 184, 168, 0.12); }
+}
+@keyframes coachPop {
+  0% { transform: scale(0.92); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+@keyframes coachShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-2px); }
 }
 .eval-bar.masked #evalFill { height: 50% !important; background: #2c2b27; }
 .eval-bar.masked #evalText { color: var(--dim); bottom: 50%; top: auto; transform: translateY(50%) !important; }
@@ -1917,3 +2057,8 @@ body[data-layout="mobile"] .popover {
     scroll-behavior: auto !important;
   }
 }
+
+@media (max-width: 599px) {
+  .detail .coach-avatar-box { width: 50px; height: 50px; }
+}
+body[data-layout="mobile"] .detail .coach-avatar-box { width: 50px; height: 50px; }

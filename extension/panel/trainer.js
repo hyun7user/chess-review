@@ -1,4 +1,5 @@
 import { CLASS_INFO, TRAIN_CLASSES, uciLineToSan } from './analysis.js';
+import { isChesuni, avatarWebpUrl, avatarSvgDataUrl, trainerCopy } from './personas.js';
 
 const SIDES = [
   { id: 'all', label: '전체' },
@@ -35,6 +36,18 @@ export function createTrainer(containerEl, hooks = {}) {
   const getEvals = () => hooks.getEvals?.() || [];
   const getJudged = () => hooks.getJudged?.() || [];
   const analysisDone = () => !!hooks.isAnalysisDone?.();
+  const getPersona = () => hooks.getPersona?.() || 'default';
+  const playVoice = (voiceId) => {
+    if (!voiceId) return;
+    hooks.playVoice?.(voiceId);
+  };
+
+  function sayVoice(kind, vars = {}) {
+    const persona = getPersona();
+    if (!isChesuni(persona)) return;
+    const copy = trainerCopy(persona, kind, vars);
+    playVoice(copy?.voiceId);
+  }
 
   function collectItems() {
     const game = getGame();
@@ -270,6 +283,7 @@ export function createTrainer(containerEl, hooks = {}) {
     if (!best) return;
     hint = best.slice(0, 2);
     hooks.goToPuzzle?.(item.ply, { hintSquare: hint });
+    sayVoice('hint', { square: hint });
     render();
   }
 
@@ -373,6 +387,7 @@ export function createTrainer(containerEl, hooks = {}) {
           : `정답입니다! ${made.move.san}도 최선과 동등한 좋은 수입니다.`,
       };
       hooks.playSound?.('correct');
+      sayVoice('correct');
       render();
       return true;
     }
@@ -390,6 +405,7 @@ export function createTrainer(containerEl, hooks = {}) {
       };
     }
     hooks.playSound?.('wrong');
+    sayVoice('wrong');
     // 오답이면 판을 실수 직전 자리로 되돌리고, 보던 힌트가 있으면 유지한다.
     hooks.goToPuzzle?.(item.ply, hint ? { hintSquare: hint } : {});
     render();
@@ -403,6 +419,61 @@ export function createTrainer(containerEl, hooks = {}) {
     btn.textContent = text;
     btn.addEventListener('click', onClick);
     return btn;
+  }
+
+  function makeCoachAvatar(doc, mood) {
+    const box = doc.createElement('div');
+    box.className = 'coach-avatar-box';
+    const img = doc.createElement('img');
+    const m = mood || 'smug';
+    const anim = m === 'panic' || m === 'sweat' ? ' anim-shake' : m === 'happy' || m === 'brilliant' ? ' anim-pop' : '';
+    img.className = `coach-avatar mood-${m}${anim}`;
+    img.alt = '체순이';
+    img.src = avatarWebpUrl(m);
+    img.onerror = () => {
+      img.onerror = null;
+      img.src = avatarSvgDataUrl(m);
+    };
+    box.append(img);
+    return box;
+  }
+
+  function buildCoachBlock(doc, persona) {
+    let kind = 'prompt';
+    let vars = {};
+    let mood = 'smug';
+    if (doneAll) {
+      kind = 'done';
+      mood = 'brilliant';
+    } else if (solved) {
+      kind = 'correct';
+      mood = 'happy';
+    } else if (feedback && !feedback.ok) {
+      kind = 'wrong';
+      mood = 'panic';
+    } else if (hint) {
+      kind = 'hint';
+      vars = { square: hint };
+      mood = 'book';
+    }
+    const copy = trainerCopy(persona, kind, vars);
+    if (!copy) return null;
+
+    const wrap = doc.createElement('div');
+    wrap.className = 'train-coach';
+    wrap.append(makeCoachAvatar(doc, mood));
+
+    const line = doc.createElement('div');
+    line.className = 'train-coach-line';
+    const name = doc.createElement('div');
+    name.className = 'coach-name';
+    name.textContent = persona === 'chesuni-spicy' ? '체순이 · 매운맛' : '체순이';
+    const text = doc.createElement('div');
+    text.className = 'train-coach-text';
+    text.textContent = copy.text;
+    line.append(name, text);
+    wrap.append(line);
+    return wrap;
   }
 
   function render() {
@@ -454,6 +525,12 @@ export function createTrainer(containerEl, hooks = {}) {
     fill.style.transition = 'width 0.2s linear';
     bar.append(fill);
     containerEl.append(bar);
+
+    const persona = getPersona();
+    if (isChesuni(persona) && items.length) {
+      const coachBlock = buildCoachBlock(doc, persona);
+      if (coachBlock) containerEl.append(coachBlock);
+    }
 
     if (!items.length) {
       const done = doc.createElement('div');
