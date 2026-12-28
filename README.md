@@ -2,11 +2,17 @@
 
 Chess.com에서 끝난 대국을 열면 Stockfish가 수를 분석하고 한국어로 실수를 설명합니다. **실수 훈련**에서 놓친 수를 직접 다시 두거나, **요약**에서 승부가 갈린 순간을 찾아보세요.
 
-**[최신 버전 다운로드 · Chrome 계열](https://github.com/hyun7user/chess-review/releases/latest/download/chess-review-extension.zip)**　·　[맥 Safari 설치](#설치-맥-safari)　·　[v0.3.1 릴리스 노트](https://github.com/hyun7user/chess-review/releases/tag/v0.3.1)
+**[최신 버전 다운로드 · Chrome 계열](https://github.com/hyun7user/chess-review/releases/latest/download/chess-review-extension.zip)**　·　[맥 Safari 설치](#설치-맥-safari)　·　[v0.3.2 릴리스 노트](https://github.com/hyun7user/chess-review/releases/tag/v0.3.2)
 
 ![상대가 메이트를 허용한 수를 선택하면 판 위의 화살표와 한국어 해설로 다른 수를 검토할 수 있습니다.](docs/screenshot-0.3.1.jpg)
 
 > **끝난 대국에서만 사용하세요.** 진행 중인 대국이나 종료 여부를 확인할 수 없는 대국 화면에서는 복기 패널을 열지 않습니다. Chess.com과 제휴하지 않은 비공식 확장 프로그램입니다.
+
+## v0.3.2에서 달라진 점
+
+**최선은**은 방금 둔 수를 대신할 직전 위치의 추천이고, **응징 보기**는 현재 위치에서 상대가 둘 수 있는 가장 강한 응수입니다. 예를 들어 아래 예제의 `3... Nf6`을 선택하면 흑이 대신 둘 수 있었던 `g6`과 백의 응수 `Qxf7#`을 비교할 수 있습니다.
+
+같은 위치에서는 코치 해설, 추천 화살표, 실수 훈련이 같은 분석 결과를 사용합니다. 더 깊은 분석으로 추천이 바뀌면 수 판정과 정확도를 다시 계산하고 최근 기록에도 반영합니다.
 
 ## v0.3.1에서 달라진 점
 
@@ -28,7 +34,7 @@ Chess.com에서 끝난 대국을 열면 Stockfish가 수를 분석하고 한국�
 
 ## 설치 (맥 Safari)
 
-Xcode가 설치된 맥에서 [v0.3.1 소스 코드](https://github.com/hyun7user/chess-review/archive/refs/tags/v0.3.1.zip)를 받아 압축을 풉니다. 터미널에서 `build-safari.sh`가 있는 폴더로 이동해 실행하세요.
+Xcode가 설치된 맥에서 [v0.3.2 소스 코드](https://github.com/hyun7user/chess-review/archive/refs/tags/v0.3.2.zip)를 받아 압축을 풉니다. 터미널에서 `build-safari.sh`가 있는 폴더로 이동해 실행하세요.
 
 ```bash
 ./build-safari.sh
