@@ -1,5 +1,5 @@
 // 체순이 아바타 스테이지: 영속 DOM, 2중 레이어 무깜빡임 크로스페이드, 표정별 모션·이펙트.
-import { AVATAR_SPRITES, avatarWebpUrl, setAvatar } from './personas.js';
+import { AVATAR_SPRITES, SPRITE_GROUPS, avatarWebpUrl, setAvatar } from './personas.js';
 
 export const MOODS = ['smug', 'brilliant', 'happy', 'book', 'sweat', 'panic'];
 
@@ -150,8 +150,10 @@ export function createAvatarStage({ size = 'detail' } = {}) {
 
   function reactivate() {
     const m = currentMood || 'smug';
-    const alt = currentSprite === `${m}_2` ? m : `${m}_2`;
-    update(m, { sprite: alt, forceAnimate: true });
+    const group = SPRITE_GROUPS[m] || [m];
+    const pos = group.indexOf(currentSprite);
+    const nextSprite = group[(pos + 1) % group.length];
+    update(m, { sprite: nextSprite, forceAnimate: true });
   }
 
   el.addEventListener('click', reactivate);

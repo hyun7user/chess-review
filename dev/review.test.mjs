@@ -280,8 +280,8 @@ test('체순이 아바타 모듈과 6종 WebP 복장 일러스트 파일이 준�
   }
 });
 
-test('체순이 12종 복장 WebP 전부 존재하고 스프라이트 분기가 정확함', () => {
-  assert.equal(AVATAR_SPRITES.length, 12);
+test('체순이 16종 복장 WebP 전부 존재하고 스프라이트 분기가 정확함', () => {
+  assert.equal(AVATAR_SPRITES.length, 16);
   for (const sprite of AVATAR_SPRITES) {
     const file = new URL(`../extension/panel/characters/chesuni/${sprite}.webp`, import.meta.url);
     assert.ok(existsSync(file), `${sprite}.webp exists`);
@@ -296,14 +296,34 @@ test('체순이 12종 복장 WebP 전부 존재하고 스프라이트 분기가 
   assert.equal(spriteFor('brilliant', { deliveredMate: true }, 0), 'brilliant_2');
   assert.equal(spriteFor('brilliant', {}, 0), 'brilliant');
   assert.equal(spriteFor('brilliant', {}, 1), 'brilliant_2');
-  // 나머지 표정은 ply 홀짝으로 결정론적 교대
-  for (const mood of ['smug', 'happy', 'book', 'sweat', 'panic']) {
+  // 신규 특수 스프라이트: 스테일메이트·놓침·비숍 전술
+  assert.equal(spriteFor('smug', { isStalemate: true }, 0), 'stalemate');
+  assert.equal(spriteFor('panic', { isStalemate: true }, 1), 'stalemate');
+  assert.equal(spriteFor('sweat', {}, 0, 'miss'), 'miss');
+  assert.equal(spriteFor('sweat', {}, 1, 'MISS'), 'miss');
+  assert.equal(spriteFor('brilliant', { sacType: 'b', sacKo: '비숍' }, 0), 'brilliant_bishop');
+  assert.equal(spriteFor('brilliant', { sacKo: '비숍' }, 1), 'brilliant_bishop');
+  assert.equal(spriteFor('happy', { pieceKo: '비숍', givesCheck: true }, 0, 'best'), 'brilliant_bishop');
+  assert.equal(spriteFor('smug', { pieceKo: '비숍', fork: { isFork: true } }, 1, 'best'), 'brilliant_bishop');
+  assert.equal(spriteFor('happy', { pieceKo: '비숍', givesCheck: true }, 0, 'brilliant'), 'brilliant_bishop');
+  // happy는 3종, 나머지 표정은 ply 홀짝으로 결정론적 교대
+  assert.equal(spriteFor('happy', {}, 0), 'happy');
+  assert.equal(spriteFor('happy', {}, 1), 'happy_2');
+  assert.equal(spriteFor('happy', {}, 2), 'happy_3');
+  assert.equal(spriteFor('happy', {}, 3), 'happy');
+  for (const mood of ['smug', 'book', 'sweat', 'panic']) {
     assert.equal(spriteFor(mood, {}, 0), mood);
     assert.equal(spriteFor(mood, {}, 1), `${mood}_2`);
     assert.equal(spriteFor(mood, {}, 2), mood);
   }
   assert.equal(spriteFor('unknown', {}, 1), 'smug_2');
   assert.equal(spriteFor('', {}, 0), 'smug');
+
+  // personaCopy가 cls를 spriteFor에 전달함
+  assert.equal(personaCopy('chesuni-spicy', 'miss', {}, '', '', 0).sprite, 'miss');
+  assert.equal(personaCopy('chesuni-mild', 'good', { isStalemate: true }, '', '', 0).sprite, 'stalemate');
+  assert.equal(personaCopy('chesuni-mild', 'brilliant', { sacType: 'b' }, '', '', 0).sprite, 'brilliant_bishop');
+  assert.equal(personaCopy('chesuni-mild', 'best', { pieceKo: '비숍', givesCheck: true }, '', '', 0).sprite, 'brilliant_bishop');
 
   // personaCopy / coach / trainer 응답에 sprite 전달
   const copy = personaCopy('chesuni-mild', 'brilliant', { sacType: 'q' }, '', '', 0);
@@ -385,7 +405,7 @@ test('체순이 디시콘 대사: 오프닝 확장·e4/d4·비숍·런평 반영
   assert.doesNotMatch(spicyBlunder.headline, polite);
 });
 
-test('체순이 12종 복장·포즈 대사 확장: 오프닝 11종, 전술 트리거, 모든 분기 mild≠spicy·존댓말 0', () => {
+test('체순이 16종 복장·포즈 대사 확장: 오프닝 11종, 전술 트리거, 모든 분기 mild≠spicy·존댓말 0', () => {
   const polite = /합니다|습니다|입니다|예요|어요/;
 
   // 오프닝 이스터에그 11종

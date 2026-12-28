@@ -24,27 +24,48 @@ export function moodFor(cls, info = {}) {
   return 'smug';
 }
 
-export const AVATAR_SPRITES = [
-  'smug', 'smug_2',
-  'brilliant', 'brilliant_2',
-  'happy', 'happy_2',
-  'book', 'book_2',
-  'sweat', 'sweat_2',
-  'panic', 'panic_2',
-];
+export const SPRITE_GROUPS = {
+  smug: ['smug', 'smug_2'],
+  brilliant: ['brilliant', 'brilliant_2', 'brilliant_bishop'],
+  happy: ['happy', 'happy_2', 'happy_3'],
+  book: ['book', 'book_2'],
+  sweat: ['sweat', 'sweat_2', 'miss'],
+  panic: ['panic', 'panic_2', 'stalemate'],
+};
+export const AVATAR_SPRITES = Object.values(SPRITE_GROUPS).flat();
 
 const BASE_MOODS = ['smug', 'brilliant', 'happy', 'book', 'sweat', 'panic'];
 
-export function spriteFor(mood, info = {}, ply = 0) {
+export function baseMoodOfSprite(spriteId) {
+  const map = {
+    brilliant_bishop: 'brilliant',
+    happy_3: 'happy',
+    miss: 'sweat',
+    stalemate: 'panic',
+  };
+  const id = String(spriteId || 'smug');
+  const base = map[id] || id.replace(/_2$/, '');
+  return BASE_MOODS.includes(base) ? base : 'smug';
+}
+
+export function spriteFor(mood, info = {}, ply = 0, cls = '') {
   const m = BASE_MOODS.includes(mood) ? mood : 'smug';
-  const odd = Math.abs(Number(ply) || 0) % 2 === 1;
-  if (m === 'brilliant') {
-    const sac = info && typeof info === 'object' ? info : {};
-    if (sac.sacType === 'r' || sac.sacKo === '룩') return 'brilliant';
-    if (sac.sacType === 'q' || sac.sacKo === '퀸' || sac.deliveredMate) return 'brilliant_2';
-    return odd ? 'brilliant_2' : 'brilliant';
+  const c = String(cls || '').toLowerCase();
+  const idx = Math.abs(Number(ply) || 0);
+  if (info?.isStalemate) return 'stalemate';
+  if (c === 'miss') return 'miss';
+  const isBishopSac = info?.sacType === 'b' || info?.sacKo === '비숍';
+  const isBishopTactic = info?.pieceKo === '비숍' && (info?.givesCheck || info?.fork?.isFork);
+  if ((m === 'brilliant' && isBishopSac) || ((c === 'best' || c === 'brilliant') && isBishopTactic)) {
+    return 'brilliant_bishop';
   }
-  return odd ? `${m}_2` : m;
+  if (m === 'brilliant') {
+    if (info?.sacType === 'r' || info?.sacKo === '룩') return 'brilliant';
+    if (info?.sacType === 'q' || info?.sacKo === '퀸' || info?.deliveredMate) return 'brilliant_2';
+    return idx % 2 ? 'brilliant_2' : 'brilliant';
+  }
+  if (m === 'happy') return SPRITE_GROUPS.happy[idx % SPRITE_GROUPS.happy.length];
+  return idx % 2 ? `${m}_2` : m;
 }
 
 export function avatarWebpUrl(spriteId) {
@@ -201,7 +222,7 @@ export function avatarSvgDataUrl(mood) {
 const webpChecks = new Map();
 export function setAvatar(img, spriteId) {
   const sprite = String(spriteId || 'smug');
-  const baseMood = sprite.replace(/_2$/, '');
+  const baseMood = baseMoodOfSprite(sprite);
   if (img.dataset) img.dataset.sprite = sprite;
   img.src = avatarSvgDataUrl(baseMood);
   if (!webpChecks.has(sprite)) {
@@ -797,7 +818,7 @@ export function personaCopy(persona, cls, info = {}, openingName = '', baseExpla
     headline,
     explanation: facts,
     mood,
-    sprite: spriteFor(mood, i, ply),
+    sprite: spriteFor(mood, i, ply, c),
   };
 }
 
