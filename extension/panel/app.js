@@ -1228,7 +1228,7 @@ function renderDetail() {
   if (isChesuni(persona)) {
     const wrap = el('div', 'coach-wrap');
     const mood = coach.mood || 'smug';
-    detailAvatar.update(mood);
+    detailAvatar.update(mood, { sprite: coach.sprite || mood });
     wrap.append(detailAvatar.el);
 
     const bubble = el('div', 'coach-bubble anim-bubble');

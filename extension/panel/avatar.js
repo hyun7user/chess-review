@@ -1,5 +1,5 @@
 // 체순이 아바타 스테이지: 영속 DOM, 2중 레이어 무깜빡임 크로스페이드, 표정별 모션·이펙트.
-import { avatarWebpUrl, setAvatar } from './personas.js';
+import { AVATAR_SPRITES, avatarWebpUrl, setAvatar } from './personas.js';
 
 export const MOODS = ['smug', 'brilliant', 'happy', 'book', 'sweat', 'panic'];
 
@@ -8,9 +8,9 @@ export function preloadAvatars() {
   if (preloaded) return;
   if (typeof Image === 'undefined') return;
   preloaded = true;
-  for (const mood of MOODS) {
+  for (const sprite of AVATAR_SPRITES) {
     const img = new Image();
-    img.src = avatarWebpUrl(mood);
+    img.src = avatarWebpUrl(sprite);
     const p = img.decode?.();
     if (p && typeof p.catch === 'function') p.catch(() => {});
   }
@@ -38,7 +38,7 @@ export function createAvatarStage({ size = 'detail' } = {}) {
   el.className = `coach-avatar-box size-${size}`;
   el.setAttribute('role', 'button');
   el.tabIndex = 0;
-  el.setAttribute('aria-label', '체순이 표정 다시 보기');
+  el.setAttribute('aria-label', '체순이 다른 포즈 보기');
 
   const frame = doc.createElement('div');
   frame.className = 'coach-avatar-frame';
@@ -60,6 +60,7 @@ export function createAvatarStage({ size = 'detail' } = {}) {
   el.append(frame, fx);
 
   let currentMood = '';
+  let currentSprite = '';
   let prevTimer = 0;
   let motionTimer = 0;
   let fxTimer = 0;
@@ -104,24 +105,27 @@ export function createAvatarStage({ size = 'detail' } = {}) {
     }, 420);
   }
 
-  function update(mood, { forceAnimate = false } = {}) {
-    const next = MOODS.includes(mood) ? mood : 'smug';
-    el.dataset.mood = next;
+  function update(mood, { sprite, forceAnimate = false } = {}) {
+    const nextMood = MOODS.includes(mood) ? mood : 'smug';
+    const nextSprite = AVATAR_SPRITES.includes(sprite) ? sprite : nextMood;
+    el.dataset.mood = nextMood;
+    el.dataset.sprite = nextSprite;
     clearMoodClasses();
-    frame.classList.add(`mood-${next}`);
+    frame.classList.add(`mood-${nextMood}`);
 
-    if (!currentMood) {
+    if (!currentSprite) {
       clearTimeout(prevTimer);
       prevTimer = 0;
-      setAvatar(curr, next);
+      setAvatar(curr, nextSprite);
       curr.classList.add('entered');
       prev.classList.remove('show');
-      currentMood = next;
-      triggerMotion(next);
+      currentMood = nextMood;
+      currentSprite = nextSprite;
+      triggerMotion(nextMood);
       return;
     }
 
-    if (next !== currentMood) {
+    if (nextSprite !== currentSprite) {
       prev.src = curr.currentSrc || curr.src;
       prev.classList.add('show');
       clearTimeout(prevTimer);
@@ -130,20 +134,24 @@ export function createAvatarStage({ size = 'detail' } = {}) {
         prevTimer = 0;
       }, 190);
       curr.classList.remove('entered');
-      setAvatar(curr, next);
+      setAvatar(curr, nextSprite);
       void curr.offsetWidth;
       curr.classList.add('entered');
-      currentMood = next;
-      triggerMotion(next);
+      currentMood = nextMood;
+      currentSprite = nextSprite;
+      triggerMotion(nextMood);
       return;
     }
 
-    currentMood = next;
-    if (forceAnimate) triggerMotion(next);
+    currentMood = nextMood;
+    currentSprite = nextSprite;
+    if (forceAnimate) triggerMotion(nextMood);
   }
 
   function reactivate() {
-    update(currentMood || 'smug', { forceAnimate: true });
+    const m = currentMood || 'smug';
+    const alt = currentSprite === `${m}_2` ? m : `${m}_2`;
+    update(m, { sprite: alt, forceAnimate: true });
   }
 
   el.addEventListener('click', reactivate);
@@ -162,6 +170,7 @@ export function createAvatarStage({ size = 'detail' } = {}) {
     motionTimer = 0;
     fxTimer = 0;
     currentMood = '';
+    currentSprite = '';
     prev.classList.remove('show');
     clearMotionClasses();
     frame.classList.remove('is-idle');

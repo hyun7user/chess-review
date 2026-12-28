@@ -424,7 +424,7 @@ export function createTrainer(containerEl, hooks = {}) {
     if (!copy || revealed) return null;
 
     const forceAnimate = kind !== 'prompt';
-    trainerAvatar.update(copy.mood, { forceAnimate });
+    trainerAvatar.update(copy.mood, { sprite: copy.sprite || copy.mood, forceAnimate });
 
     const wrap = doc.createElement('div');
     wrap.className = 'train-coach';

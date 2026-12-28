@@ -4,7 +4,9 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import vm from 'node:vm';
 import { recentGames, recordGame, readAnalysis, clearGames, gameKey } from '../extension/panel/history.js';
 import { explainMove } from '../extension/panel/coach.js';
-import { avatarSvgDataUrl, openingEasterEgg, personaCopy, trainerCopy } from '../extension/panel/personas.js';
+import {
+  AVATAR_SPRITES, avatarSvgDataUrl, openingEasterEgg, personaCopy, spriteFor, trainerCopy,
+} from '../extension/panel/personas.js';
 import { MOODS, preloadAvatars } from '../extension/panel/avatar.js';
 import {
   canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
@@ -278,6 +280,50 @@ test('체순이 아바타 모듈과 6종 WebP 복장 일러스트 파일이 준�
   }
 });
 
+test('체순이 12종 복장 WebP 전부 존재하고 스프라이트 분기가 정확함', () => {
+  assert.equal(AVATAR_SPRITES.length, 12);
+  for (const sprite of AVATAR_SPRITES) {
+    const file = new URL(`../extension/panel/characters/chesuni/${sprite}.webp`, import.meta.url);
+    assert.ok(existsSync(file), `${sprite}.webp exists`);
+    assert.ok(statSync(file).size > 0, `${sprite}.webp non-empty`);
+  }
+  // 룩 희생 → 화이트 룩 brilliant, 퀸 희생/체크메이트 → 퀸 윙크 brilliant_2
+  assert.equal(spriteFor('brilliant', { sacType: 'r', sacKo: '룩' }, 0), 'brilliant');
+  assert.equal(spriteFor('brilliant', { sacType: 'r' }, 1), 'brilliant');
+  assert.equal(spriteFor('brilliant', { sacKo: '룩' }, 1), 'brilliant');
+  assert.equal(spriteFor('brilliant', { sacType: 'q' }, 0), 'brilliant_2');
+  assert.equal(spriteFor('brilliant', { sacKo: '퀸' }, 0), 'brilliant_2');
+  assert.equal(spriteFor('brilliant', { deliveredMate: true }, 0), 'brilliant_2');
+  assert.equal(spriteFor('brilliant', {}, 0), 'brilliant');
+  assert.equal(spriteFor('brilliant', {}, 1), 'brilliant_2');
+  // 나머지 표정은 ply 홀짝으로 결정론적 교대
+  for (const mood of ['smug', 'happy', 'book', 'sweat', 'panic']) {
+    assert.equal(spriteFor(mood, {}, 0), mood);
+    assert.equal(spriteFor(mood, {}, 1), `${mood}_2`);
+    assert.equal(spriteFor(mood, {}, 2), mood);
+  }
+  assert.equal(spriteFor('unknown', {}, 1), 'smug_2');
+  assert.equal(spriteFor('', {}, 0), 'smug');
+
+  // personaCopy / coach / trainer 응답에 sprite 전달
+  const copy = personaCopy('chesuni-mild', 'brilliant', { sacType: 'q' }, '', '', 0);
+  assert.equal(copy.sprite, 'brilliant_2');
+  const coach = explainMove(
+    buildGame({ pgn: '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0' }), 7,
+    Array(8).fill(null),
+    Array(7).fill({ cls: 'good' }),
+    null,
+    { persona: 'chesuni-mild' },
+  );
+  assert.equal(coach.sprite, 'brilliant_2');
+  assert.equal(explainMove(mateGame(), 7, Array(8).fill(null), Array(7).fill({ cls: 'good' })).sprite, null);
+  assert.equal(trainerCopy('chesuni-mild', 'correct').sprite, 'happy_2');
+  assert.equal(trainerCopy('chesuni-spicy', 'wrong').sprite, 'sweat_2');
+  assert.equal(trainerCopy('chesuni-mild', 'hint').sprite, 'book_2');
+  assert.equal(trainerCopy('chesuni-spicy', 'done').sprite, 'brilliant_2');
+  assert.ok(['smug', 'smug_2'].includes(trainerCopy('chesuni-mild', 'prompt').sprite));
+});
+
 test('체순이 훈련 코치 문구가 트랙별로 구분됨', () => {
   const validMoods = new Set(['brilliant', 'happy', 'book', 'smug', 'sweat', 'panic']);
   assert.equal(trainerCopy('default', 'correct'), null);
@@ -337,6 +383,103 @@ test('체순이 디시콘 대사: 오프닝 확장·e4/d4·비숍·런평 반영
   assert.notEqual(mildBlunder.headline, spicyBlunder.headline);
   assert.doesNotMatch(mildBlunder.headline, polite);
   assert.doesNotMatch(spicyBlunder.headline, polite);
+});
+
+test('체순이 12종 복장·포즈 대사 확장: 오프닝 11종, 전술 트리거, 모든 분기 mild≠spicy·존댓말 0', () => {
+  const polite = /합니다|습니다|입니다|예요|어요/;
+
+  // 오프닝 이스터에그 11종
+  const openings = [
+    ['London System', 'opening_london', '런던'],
+    ['French Defense', 'opening_french', '프렌치'],
+    ['Caro-Kann Defense', 'opening_carokann', '카로칸'],
+    ['Sicilian Defense', 'opening_sicilian', '시실리안'],
+    ['Petrov Defense', 'opening_petrov', '페트로프'],
+    ['Scandinavian Defense', 'opening_scandinavian', '스칸디'],
+    ['Alapin Variation', 'opening_alapin', '알라핀'],
+    ['Indian Defense', 'opening_indian', '인디언'],
+    ['Italian Game', 'opening_italian', '이탈리안'],
+    ["Queen's Gambit Declined", 'opening_qg', '퀸즈갬빗'],
+    ['Ruy Lopez', 'opening_spanish', '스페니시'],
+    ['Spanish Opening', 'opening_spanish', '스페니시'],
+  ];
+  for (const [name, key, ko] of openings) {
+    const egg = openingEasterEgg(name);
+    assert.ok(egg, name);
+    assert.equal(egg.key, key, name);
+    assert.equal(egg.ko, ko, name);
+  }
+  assert.equal(openingEasterEgg('Unknown Opening'), null);
+
+  // 전술/상황 특수 트리거와 확장 대사 풀
+  const fork = { isFork: true, targets: [] };
+  const cases = [
+    ['stalemate', 'good', { isStalemate: true }, null, /스테일메이트/],
+    ['mate', 'best', { deliveredMate: true }, null, /체크메이트/],
+    ['promotion', 'best', { isPromotion: true, promoKo: '퀸' }, null, /승격/],
+    ['rookSac', 'brilliant', { sacType: 'r', sacKo: '룩' }, null, /더 룩/],
+    ['queenSac', 'brilliant', { sacType: 'q', sacKo: '퀸' }, null, /퀸/],
+    ['bishopSac', 'brilliant', { sacType: 'b', sacKo: '비숍' }, null, /비숍/],
+    ['otherSac', 'brilliant', { sacType: 'n', sacKo: '나이트' }, null, /나이트/],
+    ['brilliant', 'brilliant', {}, null, /탁월|와아앙|와 쩔어|체스는/],
+    ['great', 'great', {}, null, /유일수|고수|위풍당당|이게 나야/],
+    ['bishopCheck', 'best', { pieceKo: '비숍', givesCheck: true }, null, /비숍/],
+    ['fork', 'best', { fork }, null, /포크|양수걸이/],
+    ['castle', 'best', { isCastle: true }, null, /캐슬링|킹/],
+    ['endgame', 'best', {}, null, /엔드게임|라스커|고수/],
+    ['best', 'best', {}, null, /최선|고수|정확/],
+    ['excellent', 'excellent', {}, null, /고수|긍정|탄탄|최선|흐름|매운데|잘 뒀네/],
+    ['goodCastle', 'good', { isCastle: true }, null, /캐슬링|킹/],
+    ['good', 'good', {}, null, /좋은데|무난|긍정|안정|괜찮/],
+    ['bookEgg', 'book', {}, 'London System', /런던/],
+    ['bookFrench', 'book', {}, 'French Defense', /프렌치/],
+    ['e4', 'book', { san: 'e4' }, null, /e4|체스/],
+    ['d4', 'book', { san: 'd4' }, null, /d4|런던/],
+    ['c4', 'book', { san: 'c4' }, null, /출발|체스|차분|변칙|좋은데/],
+    ['nf3', 'book', { san: 'Nf3' }, null, /출발|체스|차분|변칙|좋은데/],
+    ['book', 'book', { san: 'e5' }, null, /정석|좋은데|체스|책|이론/],
+    ['tricky', 'tricky', {}, null, /함정|까다|일루와잇|으흐흐흥|귀찮|꼬아|시간/],
+    ['inaccuracy', 'inaccuracy', {}, null, /눈치이|범부|뭐라고|삐끗|애매|반허접|라스커|느슨/],
+    ['mistake', 'mistake', {}, null, /눈치이|부정|뭐라고|크다|미끄러|아니지|실수|아파|넘어갔/],
+    ['missedMate', 'miss', { missedMate: true }, null, /메이트/],
+    ['miss', 'miss', {}, null, /라스커|허접|뭘 기대|안 먹어|끝낼|아까워|눈치이|잡았으면/],
+    ['allowedMate', 'blunder', { allowedMate: true }, null, /메이트|체평/],
+    ['blunder', 'blunder', {}, null, /체평|허접|김체붕|재평|뭘 기대|기물|거기다|탈탈|부정|님조비치/],
+    ['default', 'weird', {}, null, /좋은데|무난|범부|으흐흐흥|긍정|화이팅/],
+  ];
+
+  for (const [label, cls, info, opening, pattern] of cases) {
+    const mildHeads = [];
+    const spicyHeads = [];
+    for (const ply of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]) {
+      const mild = personaCopy('chesuni-mild', cls, info, opening || '', '', ply);
+      const spicy = personaCopy('chesuni-spicy', cls, info, opening || '', '', ply);
+      assert.notEqual(mild.headline, spicy.headline, `${label} ply ${ply} mild≠spicy`);
+      assert.doesNotMatch(mild.headline, polite, `${label} ply ${ply} mild polite`);
+      assert.doesNotMatch(spicy.headline, polite, `${label} ply ${ply} spicy polite`);
+      assert.doesNotMatch(mild.explanation, polite, `${label} ply ${ply} mild explanation polite`);
+      assert.doesNotMatch(spicy.explanation, polite, `${label} ply ${ply} spicy explanation polite`);
+      mildHeads.push(mild.headline);
+      spicyHeads.push(spicy.headline);
+    }
+    assert.ok(mildHeads.some(h => pattern.test(h)), `${label} mild pattern`);
+    assert.ok(spicyHeads.some(h => pattern.test(h)), `${label} spicy pattern`);
+  }
+
+  // 미스매치·블런더의 런평/프평 분기 확인
+  for (const [opening, pyung] of [['London System', /런평\.\.\./], ['French Defense', /프평\.\.\./]]) {
+    for (const cls of ['mistake', 'blunder']) {
+      const spicy = personaCopy('chesuni-spicy', cls, {}, opening, '', 0);
+      assert.match(spicy.headline, pyung, `${opening} ${cls}`);
+    }
+  }
+
+  // 페르소나별 스프라이트도 mood/ply와 함께 결정론적으로 붙는다.
+  for (const ply of [0, 1]) {
+    const copy = personaCopy('chesuni-mild', 'best', {}, '', '', ply);
+    assert.ok(AVATAR_SPRITES.includes(copy.sprite), `sprite ${copy.sprite} valid`);
+    assert.equal(copy.sprite, spriteFor(copy.mood, {}, ply));
+  }
 });
 
 test('무승부 기호 호환과 잘못된 승패 거절', () => {

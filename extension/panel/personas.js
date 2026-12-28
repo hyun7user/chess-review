@@ -24,8 +24,31 @@ export function moodFor(cls, info = {}) {
   return 'smug';
 }
 
-export function avatarWebpUrl(mood) {
-  return new URL('./characters/chesuni/' + mood + '.webp', import.meta.url).href;
+export const AVATAR_SPRITES = [
+  'smug', 'smug_2',
+  'brilliant', 'brilliant_2',
+  'happy', 'happy_2',
+  'book', 'book_2',
+  'sweat', 'sweat_2',
+  'panic', 'panic_2',
+];
+
+const BASE_MOODS = ['smug', 'brilliant', 'happy', 'book', 'sweat', 'panic'];
+
+export function spriteFor(mood, info = {}, ply = 0) {
+  const m = BASE_MOODS.includes(mood) ? mood : 'smug';
+  const odd = Math.abs(Number(ply) || 0) % 2 === 1;
+  if (m === 'brilliant') {
+    const sac = info && typeof info === 'object' ? info : {};
+    if (sac.sacType === 'r' || sac.sacKo === '룩') return 'brilliant';
+    if (sac.sacType === 'q' || sac.sacKo === '퀸' || sac.deliveredMate) return 'brilliant_2';
+    return odd ? 'brilliant_2' : 'brilliant';
+  }
+  return odd ? `${m}_2` : m;
+}
+
+export function avatarWebpUrl(spriteId) {
+  return `./characters/chesuni/${spriteId}.webp`;
 }
 
 // ---------- 인라인 SVG 아바타 (실제 체순이 디자인: 좌우 반반 염색 단발 + 아호게) ----------
@@ -176,17 +199,22 @@ export function avatarSvgDataUrl(mood) {
 
 // 내장 그림을 즉시 보여 주고, 선택형 WebP는 표정마다 한 번만 확인한다.
 const webpChecks = new Map();
-export function setAvatar(img, mood) {
-  img.src = avatarSvgDataUrl(mood);
-  if (!webpChecks.has(mood)) {
+export function setAvatar(img, spriteId) {
+  const sprite = String(spriteId || 'smug');
+  const baseMood = sprite.replace(/_2$/, '');
+  if (img.dataset) img.dataset.sprite = sprite;
+  img.src = avatarSvgDataUrl(baseMood);
+  if (!webpChecks.has(sprite)) {
     const probe = new Image();
-    webpChecks.set(mood, new Promise(resolve => {
+    webpChecks.set(sprite, new Promise(resolve => {
       probe.onload = () => resolve(probe.src);
       probe.onerror = () => resolve(null);
-      probe.src = avatarWebpUrl(mood);
+      probe.src = avatarWebpUrl(sprite);
     }));
   }
-  webpChecks.get(mood).then(url => { if (url && img.isConnected) img.src = url; });
+  webpChecks.get(sprite).then(url => {
+    if (url && img.isConnected && (!img.dataset || img.dataset.sprite === sprite)) img.src = url;
+  });
 }
 
 export function openingEasterEgg(openingName) {
@@ -199,6 +227,9 @@ export function openingEasterEgg(openingName) {
   if (/scandinavian/i.test(name)) return { key: 'opening_scandinavian', ko: '스칸디' };
   if (/alapin/i.test(name)) return { key: 'opening_alapin', ko: '알라핀' };
   if (/indian/i.test(name)) return { key: 'opening_indian', ko: '인디언' };
+  if (/italian/i.test(name)) return { key: 'opening_italian', ko: '이탈리안' };
+  if (/queen'?s gambit/i.test(name)) return { key: 'opening_qg', ko: '퀸즈갬빗' };
+  if (/ruy lopez|spanish/i.test(name)) return { key: 'opening_spanish', ko: '스페니시' };
   return null;
 }
 
@@ -277,10 +308,13 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
       ? pick([
           '스테일메이트 ㅋ',
           '난 무승부 좋은데? …아니 진짜 비겼네',
+          '다 이겨놓고 스테일메이트 ㅋ',
+          '킹 갈 데를 다 막아버렸네',
         ], p)
       : pick([
           '난 무승부 좋은데?',
           '어어 스테일메이트네',
+          '아쉽게 무승부로 끝났어',
         ], p);
   }
 
@@ -290,10 +324,26 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
           '체크메이트 ㅋ',
           '이게 나야. 체크메이트',
           '이긴 게임을 이기는 게 가장 어렵다. -라스커-',
+          '컷',
+          'GG',
         ], p)
       : pick([
           '축하해~ 체크메이트!',
           '체크메이트! 위풍당당',
+          '깔끔하게 마무리했어!',
+        ], p);
+  }
+
+  if (info.isPromotion && ['best', 'excellent', 'good', 'great'].includes(c)) {
+    return spicy
+      ? pick([
+          '폰이 출세했네 ㅋ',
+          '승격 컷',
+          '이게 나야. 승격',
+        ], p)
+      : pick([
+          '와 폰 승격이야!',
+          '승격 성공! 화력 확 올라갔네',
         ], p);
   }
 
@@ -306,10 +356,13 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               '더 룩!!!!!!!!! -고담체스-',
               '더 룩!! 이게 나야',
               '와아앙 룩 던졌네',
+              '룩을 왜 거기다 놔? 어 되네',
+              '더 룩. 아니 진짜 버리네',
             ], p)
           : pick([
               '더 룩!! 와 쩔어!',
               '탁월!! 룩 희생이야',
+              '와아앙 룩을 그냥 던지네',
             ], p);
       }
       if (info.sacType === 'q' || sac === '퀸') {
@@ -317,11 +370,13 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
           ? pick([
               '탁월!! 퀸을 그냥 던지네',
               '이게 나야. 퀸 희생',
-              '와아앙 퀸 버렸는데 되네',
+              '퀸을 왜 거기다 놔?! 어 근데 되네',
+              '퀸 버리고 이기는 건 반칙 아니냐',
             ], p)
           : pick([
               '와 쩔어! 퀸 희생이야',
               '탁월!! 퀸을 버렸네',
+              '퀸 희생이 정답이네!',
             ], p);
       }
       if (info.sacType === 'b' || sac === '비숍') {
@@ -329,10 +384,12 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
           ? pick([
               '비숍 맛 좀 볼래?',
               '탁월!! 비숍 던졌네',
+              '은신 비숍 출동 ㅋ',
             ], p)
           : pick([
               '와 쩔어! 비숍 맛 좀 볼래?',
               '탁월!! 비숍 희생',
+              '비숍 전술 대박이야',
             ], p);
       }
       if (sac) {
@@ -341,10 +398,12 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               `탁월!! ${josa(sac, '을', '를')} 던졌네`,
               `이게 나야. ${sac} 희생`,
               `와아앙 ${josa(sac, '을', '를')} 그냥 주네`,
+              `${josa(sac, '을', '를')} 버렸는데 상대가 못 받네`,
             ], p)
           : pick([
               `와 쩔어! ${sac} 희생!`,
               `탁월!! ${josa(sac, '을', '를')} 내주네`,
+              `와아앙 멋진 ${sac} 희생이야`,
             ], p);
       }
       return spicy
@@ -352,10 +411,13 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '탁월!! 이게 나야',
             '와아앙 이걸 보네',
             '체스는 스스로 말한다. -한스 니먼-',
+            '아니 이걸 어떻게 봄',
+            '방금 거 찍었지 솔직히',
           ], p)
         : pick([
             '와 쩔어! 탁월!!',
             '와아앙 진짜 탁월함',
+            '와 이걸 찾네',
           ], p);
     }
     case 'great':
@@ -364,22 +426,63 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '고수',
             '이게 나야',
             '위풍당당',
+            '이거 하나밖에 없었는데 찾았네',
+            '여기서 이걸 살려?',
+            '못 찾았으면 바로 갔는데',
           ], p)
         : pick([
             '고수네! 유일수 찾았어',
             '긍정! 딱 하나 남은 수야',
             '와 쩔어! 유일수',
+            '여기서 이걸 살렸네',
           ], p);
     case 'best':
       if (info.pieceKo === '비숍' && (info.givesCheck || info.fork?.isFork)) {
         return spicy
           ? pick([
               '비숍 맛 좀 볼래?',
+              '은신 비숍 ㅋ',
               '고수',
             ], p)
           : pick([
               '비숍 맛 좀 볼래? 딱 최선!',
-              '우헤헤 최선',
+              '우헤헤 비숍 각 좋네',
+            ], p);
+      }
+      if (info.fork?.isFork) {
+        return spicy
+          ? pick([
+              '일루와잇!! 포크 걸렸다 ㅋ',
+              '양수걸이 깔끔하네',
+              '고수',
+            ], p)
+          : pick([
+              '와 포크 걸었어!',
+              '양수걸이 딱 최선이야',
+            ], p);
+      }
+      if (info.isCastle) {
+        return spicy
+          ? pick([
+              '킹 대피 완료',
+              '캐슬링 깔끔하네',
+              '긍정!',
+            ], p)
+          : pick([
+              '킹 안전하게 숨겼네',
+              '캐슬링 아주 깔끔해',
+            ], p);
+      }
+      if (p >= 50) {
+        return spicy
+          ? pick([
+              '난 엔드게임 좋은데?',
+              '고수',
+              '이긴 게임을 이기는 게 가장 어렵다. -라스커-',
+            ], p)
+          : pick([
+              '난 엔드게임 좋은데~',
+              '엔드게임 정확하게 두네',
             ], p);
       }
       return spicy
@@ -388,36 +491,62 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '위풍당당',
             '체스는 스스로 말한다. -한스 니먼-',
             '이게 나야',
+            'ㅇㅇ 최선',
+            '오늘 왜 정상적으로 둬?',
+            '엔진이랑 똑같네',
           ], p)
         : pick([
             '긍정! 최선이야',
             '우헤헤 딱 최선',
             '고수네',
             '축하해~ 정확한 수야',
+            '엔진 픽 그대로네',
+            '깔끔하다',
           ], p);
     case 'excellent':
       return spicy
         ? pick([
             '고수네',
-            '으흐흐흥 꽤 치네',
+            '으흐흐흥',
             '긍정!',
+            '거의 최선',
+            '오 이건 꽤 매운데',
+            '오 잘 뒀네',
           ], p)
         : pick([
             '우헤헤 탄탄해',
             '난 좋은데?',
             '화이팅!! 흐름 좋다',
+            '최선급이네',
+            '탄탄하게 뒀네',
           ], p);
     case 'good':
+      if (info.isCastle) {
+        return spicy
+          ? pick([
+              '킹 대피 완료',
+              '무난하게 캐슬링',
+            ], p)
+          : pick([
+              '캐슬링으로 안정 챙겼네',
+              '킹 안전 확보!',
+            ], p);
+      }
       return spicy
         ? pick([
             '난 좋은데?',
             '범부',
             '으흐흐흥',
+            '무난',
+            '아직 별일 없네',
+            '그냥저냥',
           ], p)
         : pick([
             '난 좋은데~',
             '긍정! 무난해',
             '화이팅!!',
+            '안정적이네',
+            '괜찮은 수야',
           ], p);
     case 'book':
       if (egg) {
@@ -426,10 +555,12 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               `난 ${egg.ko} 좋은데?`,
               egg.pyung ? `${egg.ko}… ${egg.pyung}` : `어 ${egg.ko}? 난 ${egg.ko} 좋아`,
               `${egg.ko}네. 어디까지 외웠냐`,
+              `또 ${egg.ko}야? 난 좋은데?`,
             ], p)
           : pick([
               `난 ${egg.ko} 좋은데~`,
               `오 ${egg.ko} 정석이네`,
+              `${egg.ko} 출발! 화이팅!!`,
             ], p);
       }
       if (p === 1 && info.san === 'e4') {
@@ -454,15 +585,29 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               'd4 출발! 화이팅!!',
             ], p);
       }
+      if (p === 1 && (info.san === 'c4' || info.san === 'Nf3')) {
+        return spicy
+          ? pick([
+              '오 변칙 출발? 난 좋은데?',
+              '님도 체스 할래?',
+            ], p)
+          : pick([
+              '색다른 출발이네! 화이팅!!',
+              '난 좋은데~ 차분하게 가자',
+            ], p);
+      }
       return spicy
         ? pick([
             '난 좋은데?',
-            '아직 정석 구간',
+            '아직 책 구간',
             '님도 체스 할래?',
+            '외운 티 나네',
+            '정석이네',
           ], p)
         : pick([
             '정석 구간이야, 화이팅!!',
             '난 좋은데~ 책대로 가는 중',
+            '이론수 깔끔하네',
           ], p);
     case 'tricky':
       return spicy
@@ -470,10 +615,15 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '으흐흐흥',
             '일루와잇!!',
             '위풍당당 ㅋ 함정 팠네',
+            '최선은 아닌데 개귀찮겠네',
+            '일부러 꼬아놨네 ㅋ',
+            '상대 시간 없으면 걸리겠다',
           ], p)
         : pick([
             '우헤헤 까다롭게 뒀네',
             '은근히 함정 팠어',
+            '상대가 막기 까다롭겠네',
+            '까다롭게 흔들었어',
           ], p);
     case 'inaccuracy':
       return spicy
@@ -481,10 +631,15 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '눈치이....',
             '범부',
             '뭐라고?',
+            '어 살짝 삐끗',
+            '그건 좀 애매한데',
+            '반허접',
           ], p)
         : pick([
             '눈치이… 살짝 아쉬워',
             '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -라스커-',
+            '조금 느슨했어',
+            '살짝 삐끗했어',
           ], p);
     case 'mistake':
       return spicy
@@ -493,10 +648,15 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '눈치이....',
             '부정!',
             '뭐라고?',
+            '어 이거 좀 크다',
+            '방금 손 미끄러졌냐',
+            '야 그건 좀 아니지',
           ], p)
         : pick([
             '앗, 눈치이… 실수야',
             '부정! 이건 좀 아파',
+            '흐름이 살짝 넘어갔네',
+            '앗 이건 좀 크다',
           ], p);
     case 'miss':
       if (info.missedMate) {
@@ -505,10 +665,12 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               '뭘 기대한 거야? 메이트 있었는데',
               '뭐라고? 체크메이트 지나갔네',
               '체평...',
+              '야 체크메이트 있었는데',
             ], p)
           : pick([
               '부정! 체크메이트 기회였는데',
               '앗, 메이트가 있었어',
+              '눈앞의 메이트를 지나쳤네',
             ], p);
       }
       return spicy
@@ -516,10 +678,13 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -라스커-',
             '뭘 기대한 거야?',
             '허접 ㅋㅋㅋ',
+            '주는 걸 왜 안 먹어',
+            '아 방금 끝낼 수 있었는데',
           ], p)
         : pick([
             '아까워, 더 좋은 수가 있었어',
             '눈치이… 기회 놓쳤네',
+            '방금 거 잡았으면 좋았는데',
           ], p);
     case 'blunder':
       if (info.allowedMate) {
@@ -529,10 +694,12 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               '체평...',
               '반박하지 마, 이것이 \'체평\'이야',
               '허접 ㅋㅋㅋ',
+              '메이트 내줬네. 끝났다',
             ], p)
           : pick([
               '부정! 메이트 허용했어',
               '체평… 강제 메이트야',
+              '헉 메이트 길이 열렸어',
             ], p);
       }
       return spicy
@@ -542,11 +709,15 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '야 김체붕!',
             '이게 왜 체평이야 재평이지',
             '뭘 기대한 거야?',
+            '기물 그냥 주네 ㅋ',
+            '아니 그걸 왜 거기다 놔',
+            '탈탈 털렸네',
           ], p)
         : pick([
             '부정! 이건 너무 크다',
             '체평… 다음엔 안 당하면 됨',
             '이긴 경기보다 패배한 경기에서 더 많이 배운다. -님조비치-',
+            '탈탈 털렸어',
           ], p);
     default:
       return spicy
@@ -621,10 +792,12 @@ export function personaCopy(persona, cls, info = {}, openingName = '', baseExpla
   const baseFacts = String(baseExplanation || '').trim() || fallbackFacts(c, i);
   const facts = ensureFacts(toBanmal(baseFacts, { spicy: persona === 'chesuni-spicy' }), c, i);
 
+  const mood = moodFor(c, i);
   return {
     headline,
     explanation: facts,
-    mood: moodFor(c, i),
+    mood,
+    sprite: spriteFor(mood, i, ply),
   };
 }
 
@@ -635,6 +808,8 @@ export function trainerCopy(persona, kind, vars = {}) {
   const v = vars && typeof vars === 'object' ? vars : {};
   const square = typeof v.square === 'string' && v.square ? v.square : '';
 
+  const promptSprite = Math.abs(Number(v.idx) || 0) % 2 ? 'smug_2' : 'smug';
+
   switch (kind) {
     case 'prompt':
       return {
@@ -642,6 +817,7 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '일루와잇!! 최선수 찾아봐'
           : '화이팅!! 여기서 더 좋은 수 찾아봐',
         mood: 'smug',
+        sprite: promptSprite,
       };
     case 'correct':
       return {
@@ -649,6 +825,7 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '고수'
           : '긍정! 정답이야',
         mood: 'happy',
+        sprite: 'happy_2',
       };
     case 'wrong':
       return {
@@ -656,6 +833,7 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '가짠데? 다시'
           : '부정! 다른 수 눌러봐',
         mood: 'sweat',
+        sprite: 'sweat_2',
       };
     case 'hint':
       return {
@@ -663,6 +841,7 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? `눈치이… ${square ? square + ' 칸 ' : ''}기물부터 봐`
           : `힌트! ${square ? square + ' 칸 ' : ''}기물 쪽을 봐봐`,
         mood: 'book',
+        sprite: 'book_2',
       };
     case 'done':
       return {
@@ -670,6 +849,7 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '체크메이트 ㅋ 다 풀었네'
           : '축하해~ 실수 훈련 끝!',
         mood: 'brilliant',
+        sprite: 'brilliant_2',
       };
     default:
       return null;

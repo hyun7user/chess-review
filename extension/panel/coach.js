@@ -598,6 +598,7 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
     newChess.isStalemate()
   );
   let mood = moodFor(cls, { deliveredMate, allowedMate });
+  let sprite = null;
 
   if (isChesuni(persona)) {
     const personaInfo = { ...info, sacType, isStalemate };
@@ -606,6 +607,7 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
       headline = copy.headline ?? headline;
       explanation = copy.explanation ?? explanation;
       if (copy.mood) mood = copy.mood;
+      if (copy.sprite) sprite = copy.sprite;
     }
   }
 
@@ -616,6 +618,7 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
     refutation: refutation ? { san: refutation.san, line: refutation.line, pv: refutation.pv } : null,
     bestAlt: bestAlt ? { san: bestAlt.san, line: bestAlt.line, pv: bestAlt.pv } : null,
     mood,
+    sprite,
     persona,
   };
 }
