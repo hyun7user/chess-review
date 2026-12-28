@@ -31,6 +31,7 @@ export function createTrainer(containerEl, hooks = {}) {
   let doneAll = false;
   let correct = 0;
   let lastTrainerKey = '';
+  let boundGame = null;
   const solvedSet = new Set();
   const doneSet = new Set();
   const trainerAvatar = createAvatarStage({ size: 'trainer' });
@@ -138,25 +139,92 @@ export function createTrainer(containerEl, hooks = {}) {
     doneSet.clear();
     correct = 0;
     doneAll = false;
-    if (items.length) loadItem(0);
-    else render();
-  }
-
-  function enter() {
-    onTab = true;
-    items = collectItems();
-    idx = 0;
     solved = false;
     revealed = false;
     hint = null;
     feedback = null;
-    doneAll = false;
-    correct = 0;
-    solvedSet.clear();
-    doneSet.clear();
+    boundGame = getGame();
+    items = collectItems();
     lastTrainerKey = '';
     if (items.length) {
-      hooks.goToPuzzle?.(items[0].ply, {});
+      idx = 0;
+      loadItem(0);
+    } else {
+      render();
+    }
+  }
+
+  function enter() {
+    onTab = true;
+    const game = getGame();
+    const sameGame = !!game && boundGame === game;
+    if (!sameGame) {
+      boundGame = game;
+      items = collectItems();
+      idx = 0;
+      solved = false;
+      revealed = false;
+      hint = null;
+      feedback = null;
+      doneAll = false;
+      correct = 0;
+      solvedSet.clear();
+      doneSet.clear();
+      lastTrainerKey = '';
+      if (items.length) loadItem(0);
+      else render();
+      return;
+    }
+
+    // 같은 대국으로 돌아온 경우: 풀었던 기록과 현재 문제를 유지한 채 목록만 최신화한다.
+    const prevPly = items[idx] ? items[idx].ply : null;
+    items = collectItems();
+    forgetRemovedSolved();
+
+    if (!items.length) {
+      idx = 0;
+      doneAll = false;
+      solved = false;
+      revealed = false;
+      hint = null;
+      feedback = null;
+      render();
+      return;
+    }
+
+    if (doneAll) {
+      const unfinishedIdx = items.findIndex((item) => !doneSet.has(item.ply));
+      if (unfinishedIdx === -1) {
+        render();
+        return;
+      }
+      doneAll = false;
+      solved = false;
+      revealed = false;
+      hint = null;
+      feedback = null;
+      idx = unfinishedIdx;
+      const item = currentItem();
+      if (item) hooks.goToPuzzle?.(item.ply, {});
+      render();
+      return;
+    }
+
+    let nextIdx = prevPly === null ? -1 : items.findIndex((item) => item.ply === prevPly);
+    if (nextIdx === -1) nextIdx = Math.min(idx, items.length - 1);
+    idx = Math.max(0, nextIdx);
+    correct = countSolvedInItems();
+
+    const item = currentItem();
+    if (item) {
+      let opts = {};
+      if (revealed) {
+        const best = bestUciFor(item);
+        if (best) opts = { revealArrow: { from: best.slice(0, 2), to: best.slice(2, 4) } };
+      } else if (hint) {
+        opts = { hintSquare: hint };
+      }
+      hooks.goToPuzzle?.(item.ply, opts);
     }
     render();
   }
@@ -170,6 +238,7 @@ export function createTrainer(containerEl, hooks = {}) {
 
   function reset() {
     onTab = false;
+    boundGame = null;
     side = 'all';
     items = [];
     idx = 0;
@@ -276,7 +345,10 @@ export function createTrainer(containerEl, hooks = {}) {
     if (!item || solved || revealed) return;
     const best = bestUciFor(item);
     if (!best) return;
+    // 오답 직후에도 코치가 바로 힌트 대사와 표정으로 바뀌게 한다.
+    if (feedback && !feedback.ok) feedback = null;
     hint = best.slice(0, 2);
+    hooks.onHint?.(hint);
     hooks.goToPuzzle?.(item.ply, { hintSquare: hint });
     render();
   }
@@ -301,18 +373,30 @@ export function createTrainer(containerEl, hooks = {}) {
     });
   }
 
+  function nextUnfinishedIndex(fromIdx) {
+    for (let i = fromIdx + 1; i < items.length; i++) {
+      if (!doneSet.has(items[i].ply)) return i;
+    }
+    for (let i = 0; i <= fromIdx && i < items.length; i++) {
+      if (!doneSet.has(items[i].ply)) return i;
+    }
+    return -1;
+  }
+
   function advance() {
     const cur = currentItem();
     if (!cur) return;
-    if (idx + 1 < items.length) {
-      loadItem(idx + 1);
+    const nextIdx = nextUnfinishedIndex(idx);
+    if (nextIdx !== -1) {
+      loadItem(nextIdx);
       return;
     }
-    doneAll = true;
+    doneAll = items.every((item) => doneSet.has(item.ply));
     solved = false;
     revealed = false;
     hint = null;
     feedback = null;
+    hooks.onHint?.(null);
     hooks.exitPuzzle?.(cur.ply);
     render();
   }
@@ -329,6 +413,7 @@ export function createTrainer(containerEl, hooks = {}) {
     const prev = currentItem();
     const wasPuzzle = onTab && !doneAll && !!prev;
     side = nextSide;
+    boundGame = getGame();
     items = collectItems();
     idx = 0;
     solved = false;
@@ -373,6 +458,7 @@ export function createTrainer(containerEl, hooks = {}) {
       solved = true;
       revealed = false;
       hint = null;
+      hooks.onHint?.(null);
       doneSet.add(item.ply);
       feedback = {
         ok: true,
@@ -423,7 +509,7 @@ export function createTrainer(containerEl, hooks = {}) {
       kind = 'hint';
       vars = { square: hint };
     }
-    const copy = trainerCopy(persona, kind, vars);
+    const copy = trainerCopy(persona, kind, { ...vars, idx });
     if (!copy || revealed) return null;
 
     const forceAnimate = kind !== 'prompt';
@@ -451,9 +537,10 @@ export function createTrainer(containerEl, hooks = {}) {
     const doc = containerEl.ownerDocument || globalThis.document;
     const persona = getPersona();
     const cur = currentItem();
+    const doneCount = items.filter((item) => doneSet.has(item.ply)).length;
     // 같은 상태가 백그라운드 갱신으로 다시 들어오면 DOM과 아바타를 붙였다 떼지 않는다.
     const renderKey = JSON.stringify([
-      side, idx, doneAll, solved, revealed, hint, correct,
+      side, idx, doneAll, solved, revealed, hint, correct, doneCount,
       feedback && [feedback.ok, feedback.text],
       items.length,
       cur && [cur.ply, cur.move && cur.move.san, cur.j && [cur.j.cls, cur.j.secondGap], cur.best],
@@ -488,7 +575,7 @@ export function createTrainer(containerEl, hooks = {}) {
     const progressText = doc.createElement('span');
     if (!items.length) progressText.textContent = `실수 0 / 0 · 정답 ${correct}`;
     else if (doneAll) progressText.textContent = `실수 ${items.length} / ${items.length} · 정답 ${correct}`;
-    else progressText.textContent = `실수 ${idx + 1} / ${items.length} · 정답 ${correct}`;
+    else progressText.textContent = `완료 ${doneCount} / ${items.length} · 정답 ${correct}`;
     progress.append(progressText);
     head.append(progress);
     containerEl.append(head);
@@ -496,11 +583,7 @@ export function createTrainer(containerEl, hooks = {}) {
     const bar = doc.createElement('div');
     bar.className = 'bar';
     const fill = doc.createElement('div');
-    let pct = 0;
-    if (items.length) {
-      if (doneAll) pct = 100;
-      else pct = ((idx + (solved || revealed ? 1 : 0)) / items.length) * 100;
-    }
+    const pct = items.length ? Math.min(100, (doneCount / items.length) * 100) : 0;
     fill.style.width = `${pct}%`;
     fill.style.height = '100%';
     fill.style.borderRadius = 'inherit';
@@ -555,6 +638,7 @@ export function createTrainer(containerEl, hooks = {}) {
     if (feedback) {
       const box = doc.createElement('div');
       box.className = `feedback ${feedback.ok ? 'ok' : 'bad'}`;
+      box.setAttribute('aria-live', 'polite');
       box.textContent = feedback.text;
       containerEl.append(box);
     }
@@ -575,7 +659,7 @@ export function createTrainer(containerEl, hooks = {}) {
         makeButton(doc, 'ghost', '건너뛰기', skip),
       );
     } else {
-      const label = idx + 1 < items.length ? '다음 실수 ▶' : '결과 보기';
+      const label = nextUnfinishedIndex(idx) !== -1 ? '다음 실수 ▶' : '결과 보기';
       actions.append(makeButton(doc, 'primary', label, advance));
     }
     containerEl.append(actions);

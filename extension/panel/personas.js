@@ -219,38 +219,71 @@ export function avatarSvgDataUrl(mood) {
 }
 
 // 내장 그림을 즉시 보여 주고, 선택형 WebP는 표정마다 한 번만 확인한다.
+// 실패한 스프라이트는 캐시에서 지워 다음 기회에 다시 시도할 수 있게 한다.
 const webpChecks = new Map();
-export function setAvatar(img, spriteId) {
+export function preloadWebp(spriteId) {
   const sprite = String(spriteId || 'smug');
-  const baseMood = baseMoodOfSprite(sprite);
-  if (img.dataset) img.dataset.sprite = sprite;
-  img.src = avatarSvgDataUrl(baseMood);
   if (!webpChecks.has(sprite)) {
+    if (typeof Image === 'undefined') return Promise.resolve(null);
     const probe = new Image();
     webpChecks.set(sprite, new Promise(resolve => {
       probe.onload = () => resolve(probe.src);
-      probe.onerror = () => resolve(null);
+      probe.onerror = () => {
+        webpChecks.delete(sprite);
+        resolve(null);
+      };
       probe.src = avatarWebpUrl(sprite);
     }));
   }
-  webpChecks.get(sprite).then(url => {
-    if (url && img.isConnected && (!img.dataset || img.dataset.sprite === sprite)) img.src = url;
+  return webpChecks.get(sprite);
+}
+
+let reqSeq = 0;
+export function setAvatar(img, spriteId) {
+  if (!img) return;
+  const sprite = String(spriteId || 'smug');
+  const baseMood = baseMoodOfSprite(sprite);
+  let req = '';
+  if (img.dataset) {
+    req = String(++reqSeq);
+    img.dataset.sprite = sprite;
+    img.dataset.avatarReq = req;
+    img.dataset.avatarFallback = '';
+  }
+  const fallbackUrl = avatarSvgDataUrl(baseMood);
+  img.onerror = () => {
+    // WebP 표시 실패 시 SVG로 한 번만 폴백한다. (무한 루프 방지)
+    if (!img.dataset) return;
+    if (img.dataset.avatarFallback === '1') return;
+    if (typeof img.src === 'string' && img.src.startsWith('data:image/svg+xml')) return;
+    img.dataset.avatarFallback = '1';
+    img.onerror = null;
+    img.src = avatarSvgDataUrl(baseMoodOfSprite(img.dataset.sprite || sprite));
+  };
+  img.src = fallbackUrl;
+  preloadWebp(sprite).then(url => {
+    if (!url) return;
+    if (!img.dataset) return;
+    if (img.dataset.sprite === sprite && img.dataset.avatarReq === req && img.dataset.avatarFallback !== '1') {
+      img.src = url;
+    }
   });
 }
 
 export function openingEasterEgg(openingName) {
   const name = String(openingName || '');
-  if (/london/i.test(name)) return { key: 'opening_london', ko: '런던', pyung: '런평...' };
-  if (/french/i.test(name)) return { key: 'opening_french', ko: '프렌치', pyung: '프평...' };
+  // 구체 변형을 상위 오프닝보다 먼저 검사한다. (예: 시실리안 알라핀)
+  if (/alapin/i.test(name)) return { key: 'opening_alapin', ko: '알라핀' };
   if (/caro[- ]?kann/i.test(name)) return { key: 'opening_carokann', ko: '카로칸' };
-  if (/sicilian/i.test(name)) return { key: 'opening_sicilian', ko: '시실리안' };
   if (/petrov|petroff|russian/i.test(name)) return { key: 'opening_petrov', ko: '페트로프' };
   if (/scandinavian/i.test(name)) return { key: 'opening_scandinavian', ko: '스칸디' };
-  if (/alapin/i.test(name)) return { key: 'opening_alapin', ko: '알라핀' };
-  if (/indian/i.test(name)) return { key: 'opening_indian', ko: '인디언' };
-  if (/italian/i.test(name)) return { key: 'opening_italian', ko: '이탈리안' };
   if (/queen'?s gambit/i.test(name)) return { key: 'opening_qg', ko: '퀸즈갬빗' };
   if (/ruy lopez|spanish/i.test(name)) return { key: 'opening_spanish', ko: '스페니시' };
+  if (/london/i.test(name)) return { key: 'opening_london', ko: '런던', pyung: '런평...' };
+  if (/french/i.test(name)) return { key: 'opening_french', ko: '프렌치', pyung: '프평...' };
+  if (/sicilian/i.test(name)) return { key: 'opening_sicilian', ko: '시실리안' };
+  if (/indian/i.test(name)) return { key: 'opening_indian', ko: '인디언' };
+  if (/italian/i.test(name)) return { key: 'opening_italian', ko: '이탈리안' };
   return null;
 }
 
@@ -275,6 +308,7 @@ function pick(pool, ply) {
 }
 
 const BANMAL_RULES = [
+  [/이 수로 체크메이트가 완성됩니다\./g, '이 수로 체크메이트야!'],
   [/강제 체크메이트(\(M\d+\))?를 허용했습니다\./g, '강제 체크메이트$1를 내줘버렸어.'],
   [/지키고 룩을 전개했습니다\./g, '지키고 룩까지 꺼냈어.'],
   [/승격시켜 전력을 높였습니다\./g, '승격시켜서 화력을 확 올렸어.'],
@@ -305,16 +339,39 @@ const BANMAL_RULES = [
   [/한 수입니다/g, '한 수야'],
   [/수입니다/g, '수야'],
   [/최선 응수는 ([^\s.]+)입니다\./g, '최선 응수는 $1 쪽이야.'],
-  [/입니다\./g, '이야.'],
   [/했습니다\./g, '했어.'],
   [/였습니다\./g, '였어.'],
   [/였습니다/g, '였어'],
-  [/습니다\./g, '어.'],
 ];
+
+// 실제 coach.js 문장 어미만 안전하게 반말로 바꾼다.
+function banmalPoliteEndings(text) {
+  const hasBatchim = (ch) => {
+    const code = String(ch || '').charCodeAt(0);
+    if (code < 0xac00 || code > 0xd7a3) return false;
+    return (code - 0xac00) % 28 !== 0;
+  };
+  let out = text;
+  // ~입니다. → 앞 글자 받침에 따라 이야./야.
+  out = out.replace(/입니다\./g, (match, offset, str) => {
+    return hasBatchim(str[offset - 1]) ? '이야.' : '야.';
+  });
+  // ~합니다. → ~해.
+  out = out.replace(/([가-힣]+)합니다\./g, '$1해.');
+  // ~습니다. → 어미 모음에 맞춰 ~아./~어.
+  out = out.replace(/([가-힣]+)습니다\./g, (match, stem) => {
+    const code = stem.charCodeAt(stem.length - 1);
+    const vowel = Math.floor(((code - 0xac00) % 588) / 28);
+    const aLike = vowel === 0 || vowel === 1 || vowel === 2 || vowel === 8 || vowel === 9;
+    return `${stem}${aLike ? '아' : '어'}.`;
+  });
+  return out;
+}
 
 export function toBanmal(text, { spicy = false } = {}) {
   let out = String(text || '');
   for (const [re, rep] of BANMAL_RULES) out = out.replace(re, rep);
+  out = banmalPoliteEndings(out);
   return out;
 }
 
@@ -322,7 +379,18 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
   const spicy = persona === 'chesuni-spicy';
   const c = String(cls || 'good').toLowerCase();
   const egg = openingEasterEgg(openingName);
-  const p = Number(ply) || 0;
+  const plyNum = Number(ply) || 0;
+  const state = info && typeof info === 'object' ? info : {};
+  const hashText = (value) => {
+    const text = String(value || '');
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+    return hash % 97;
+  };
+  const hasSeed = state.seed !== undefined && state.seed !== null && state.seed !== '';
+  const p = hasSeed ? plyNum + hashText(state.seed) : plyNum;
+  const firstMoveKey = [hasSeed ? state.seed : '', openingName || ''].filter(Boolean).join('|');
+  const firstMovePly = firstMoveKey ? plyNum + hashText(firstMoveKey) : p;
 
   if (info.isStalemate) {
     return spicy
@@ -469,7 +537,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '긍정! 딱 하나 남은 수야',
             '와 쩔어! 유일수',
             '여기서 이걸 살렸네',
-            '위협은 실행보다 강하다. -님조비치-',
+            '위협은 실행보다 강하다. -체스 격언-',
           ], p);
     case 'best':
       if (info.pieceKo === '비숍' && (info.givesCheck || info.fork?.isFork)) {
@@ -508,7 +576,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               '캐슬링 아주 깔끔해',
             ], p);
       }
-      if (p >= 50) {
+      if (plyNum >= 50) {
         return spicy
           ? pick([
               '난 엔드게임 좋은데?',
@@ -599,7 +667,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               `난 ${egg.ko} 좋은데?`,
               egg.pyung ? `${egg.ko}… ${egg.pyung}` : `어 ${egg.ko}? 난 ${egg.ko} 좋아`,
               `${egg.ko}네. 어디까지 외웠냐`,
-              `또 ${egg.ko}야? 난 좋은데?`,
+              `또 ${josa(egg.ko, '이야', '야')}? 난 좋은데?`,
             ], p)
           : pick([
               `난 ${egg.ko} 좋은데~`,
@@ -607,38 +675,38 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
               `${egg.ko} 출발! 화이팅!!`,
             ], p);
       }
-      if (p === 1 && info.san === 'e4') {
+      if (plyNum === 1 && info.san === 'e4') {
         return spicy
           ? pick([
               '님도 e4 할래?',
               '님도 체스 할래?',
-            ], p)
+            ], firstMovePly)
           : pick([
               'e4 출발! 화이팅!!',
               '난 좋은데~ e4 정석',
-            ], p);
+            ], firstMovePly);
       }
-      if (p === 1 && info.san === 'd4') {
+      if (plyNum === 1 && info.san === 'd4') {
         return spicy
           ? pick([
               '난 d4 좋은데?',
               'd4네. 런던 각이냐',
-            ], p)
+            ], firstMovePly)
           : pick([
               '난 d4 좋은데~',
               'd4 출발! 화이팅!!',
-            ], p);
+            ], firstMovePly);
       }
-      if (p === 1 && (info.san === 'c4' || info.san === 'Nf3')) {
+      if (plyNum === 1 && (info.san === 'c4' || info.san === 'Nf3')) {
         return spicy
           ? pick([
               '오 변칙 출발? 난 좋은데?',
               '님도 체스 할래?',
-            ], p)
+            ], firstMovePly)
           : pick([
               '색다른 출발이네! 화이팅!!',
               '난 좋은데~ 차분하게 가자',
-            ], p);
+            ], firstMovePly);
       }
       return spicy
         ? pick([
@@ -673,7 +741,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '은근히 함정 팠어',
             '상대가 막기 까다롭겠네',
             '까다롭게 흔들었어',
-            '위협은 실행보다 강하다. -님조비치-',
+            '위협은 실행보다 강하다. -체스 격언-',
           ], p);
     case 'inaccuracy':
       return spicy
@@ -688,7 +756,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
           ], p)
         : pick([
             '눈치이… 살짝 아쉬워',
-            '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -라스커-',
+            '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -체스 격언-',
             '조금 느슨했어',
             '살짝 삐끗했어',
             '나쁜 계획이라도 계획 없는 것보다 낫다. -치고린-',
@@ -703,7 +771,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '어 이거 좀 크다',
             '방금 손 미끄러졌냐',
             '야 그건 좀 아니지',
-            '체스에서 이기는 사람은 마지막에서 두 번째 실수를 한 사람이다. -타르타코버-',
+            '체스에서 이기는 사람은 마지막에서 두 번째 실수를 한 사람이다. -체스 격언-',
           ], p)
         : pick([
             '앗, 눈치이… 실수야',
@@ -729,7 +797,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
       }
       return spicy
         ? pick([
-            '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -라스커-',
+            '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -체스 격언-',
             '한 번의 나쁜 수는 마흔 번의 좋은 수를 지운다. -호로위츠-',
             '뭘 기대한 거야?',
             '허접 ㅋㅋㅋ',
@@ -740,7 +808,7 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
             '아까워, 더 좋은 수가 있었어',
             '눈치이… 기회 놓쳤네',
             '방금 거 잡았으면 좋았는데',
-            '좋은 수를 찾았으면 한 번만 더 의심해 봐. -라스커-',
+            '좋은 수를 찾았으면 한 번만 더 의심해 봐. -체스 격언-',
           ], p);
     case 'blunder':
       if (info.allowedMate) {
@@ -796,17 +864,43 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
   }
 }
 
+function effectiveDrop(info, before, after) {
+  if (isNum(info.drop)) return Math.max(0, Number(info.drop));
+  if (isNum(before) && isNum(after)) return Math.max(0, Number(before) - Number(after));
+  return 0;
+}
+
+function dropFacts(info) {
+  if (info.isBest) return '';
+  if (!isNum(info.before) || !isNum(info.after)) return '';
+  const before = Math.round(Number(info.before));
+  const after = Math.round(Number(info.after));
+  const drop = effectiveDrop(info, info.before, info.after);
+  if (drop < 5) return '';
+  return `승률이 ${before}%에서 ${after}%로 떨어졌어 (-${Math.round(drop)}%p).`;
+}
+
+function bestAltFact(cls, info) {
+  const san = info.bestAlt?.san;
+  if (!san) return '';
+  const c = String(cls || 'good').toLowerCase();
+  const bad = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(c);
+  if (c === 'best') return info.isBest ? '' : `엔진은 ${san} 쪽도 좋게 봐.`;
+  if (c === 'excellent') return `${san} 쪽도 거의 비슷하게 좋아.`;
+  if (c === 'good' || c === 'tricky' || c === 'book') {
+    return `조금 더 정확하게 두려면 ${san} 쪽도 있어.`;
+  }
+  if (bad) return `대신 ${san} 쪽이 훨씬 나았어.`;
+  return '';
+}
+
 function fallbackFacts(cls, info) {
   const parts = [];
   const c = String(cls || 'good').toLowerCase();
   const bad = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(c);
 
-  if (isNum(info.before) && isNum(info.after)) {
-    const before = Math.round(Number(info.before));
-    const after = Math.round(Number(info.after));
-    const drop = Math.max(0, before - after);
-    if (drop >= 5) parts.push(`승률이 ${before}%에서 ${after}%로 떨어졌어 (-${Math.round(drop)}%p).`);
-  }
+  const dropText = dropFacts(info);
+  if (dropText) parts.push(dropText);
   if (info.missedMate) parts.push('직전 국면의 강제 체크메이트 기회를 놓쳤어.');
   if (info.allowedMate) parts.push('상대에게 강제 체크메이트를 내줘버렸어.');
   if (bad && info.refutation?.san) {
@@ -815,9 +909,8 @@ function fallbackFacts(cls, info) {
       parts.push(`이어서 ${info.refutation.line.slice(1).join(' ')} 수순이 나올 각이야.`);
     }
   }
-  if (info.bestAlt?.san) {
-    parts.push(`대신 ${info.bestAlt.san} 두는 게 훨씬 나았어.`);
-  }
+  const altText = bestAltFact(c, info);
+  if (altText) parts.push(altText);
   if (info.sacKo) parts.push(`${josa(info.sacKo, '을', '를')} 희생하는 수야.`);
   return parts.join(' ');
 }
@@ -828,10 +921,10 @@ function ensureFacts(explanation, cls, info) {
   const c = String(cls || 'good').toLowerCase();
   const bad = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(c);
 
-  if (isNum(info.before) && isNum(info.after)) {
+  if (!info.isBest && isNum(info.before) && isNum(info.after)) {
     const before = Math.round(Number(info.before));
     const after = Math.round(Number(info.after));
-    const drop = Math.max(0, before - after);
+    const drop = effectiveDrop(info, info.before, info.after);
     if (drop >= 5 && !text.includes(`${after}%`) && !text.includes(`${Math.round(drop)}%p`)) {
       extra.push(`승률이 ${before}%에서 ${after}%로 떨어졌어 (-${Math.round(drop)}%p).`);
     }
@@ -840,7 +933,8 @@ function ensureFacts(explanation, cls, info) {
     extra.push(`상대 최선 응수는 ${info.refutation.san} 쪽이야.`);
   }
   if (info.bestAlt?.san && !text.includes(info.bestAlt.san)) {
-    extra.push(`대신 ${info.bestAlt.san} 두는 게 훨씬 나았어.`);
+    const altText = bestAltFact(c, info);
+    if (altText) extra.push(altText);
   }
   if (extra.length) text = text ? `${text} ${extra.join(' ')}` : extra.join(' ');
   return text;

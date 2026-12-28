@@ -108,6 +108,7 @@
   let retryAfter = 0;
   async function fetchRecord(ref) {
     if (Date.now() < retryAfter) return null;
+    retryAfter = 0;
     for (const kind of ref.kind ? [ref.kind] : ['live', 'daily']) {
       try {
         const res = await fetch(`/callback/${kind}/game/${ref.id}`, { credentials: 'include' });
@@ -178,15 +179,34 @@
     };
   }
 
-  // unknown은 대국 화면이지만 아직 종료 여부를 확인할 수 없는 상태다.
-  // 화면(수 목록·결과 표시)으로 먼저 판단하고, 화면으로 알 수 없으면 사이트 기록이 "끝났다"고 한 게임만 끝난 것으로 본다.
   let stickyKey = null; // 한 번 끝난 걸 확인한 게임
   let stickyMoves = 0; // 그때의 수 개수(수가 더 생기면 끝난 게임이 아니다)
+
+  // 서버 조회가 실패했거나 요청 제한(429)에 걸렸을 때, 쿨다운과 백오프를 지켜 다시 확인한다.
+  function scheduleRecordRetry(ref, status) {
+    if (status.timer) return;
+    const cooldown = Math.max(0, retryAfter - Date.now());
+    const delay = Math.max(cooldown, status.retryDelay || 3000);
+    status.retryDelay = Math.min(RETRY_MS, (status.retryDelay || 3000) * 2);
+    status.timer = setTimeout(() => {
+      status.timer = null;
+      const cur = gameRef() || gameRefFromLinks();
+      const entry = records.get(recordKey(ref));
+      if (!cur || recordKey(cur) !== recordKey(ref) || !entry || entry.rec) return;
+      requestRecord(ref, true).then(schedule);
+    }, delay);
+  }
+
+  // unknown은 대국 화면이지만 아직 종료 여부를 확인할 수 없는 상태다.
+  // 게임 번호가 있으면 사이트 기록이 "끝났다"고 확인한 경우에만 끝난 것으로 보고,
+  // 번호를 찾지 못하면 실제 수 목록과 명백한 종료 결과가 함께 있을 때만 끝난 것으로 본다.
   function readState() {
-    const ref = gameRef();
+    const urlRef = gameRef();
+    const ref = urlRef || gameRefFromLinks();
     const page = onGamePage() || !!ref;
     const sans = page ? readMoves() : [];
     const rec = ref ? peekRecord(ref) : null;
+    const status = ref ? records.get(recordKey(ref)) : null;
 
     if (sans.length === 0) {
       // 수 목록을 못 읽는 화면(구조가 다른 보기 등)이라도 기록이 있으면 그걸로 띄운다.
@@ -196,40 +216,47 @@
       return { kind: page ? 'unknown' : 'none' };
     }
 
-    const key = ref ? 'game|' + recordKey(ref) : location.pathname + '|' + sans.join(' ');
     const result = readResult();
-    const finishedUI = result || document.querySelector(SELECTORS.gameOverModal);
-    if (ref && !rec && finishedUI) {
-      // 새 게임에서도 이전 결과가 잠시 보일 수 있다. 서버가 진행 중이라고 하면 기다린다.
-      const status = records.get(recordKey(ref));
-      if (!status?.checkedEnd) {
-        const pending = requestRecord(ref, true);
-        records.get(recordKey(ref)).checkedEnd = true;
-        pending.then(schedule);
-        return { kind: 'unknown' };
-      }
-      if (status.pending || status.playing) {
-        if (!status.pending && !status.timer) {
-          const delay = status.retryDelay || 3000;
-          status.retryDelay = Math.min(RETRY_MS, delay * 2);
-          status.timer = setTimeout(() => {
-            status.timer = null;
-            if (gameRef() && recordKey(gameRef()) === recordKey(ref) && !status.rec) {
-              requestRecord(ref, true).then(schedule);
-            }
-          }, delay);
+    const modal = document.querySelector(SELECTORS.gameOverModal);
+    const finishedUI = !!result || !!modal;
+
+    if (ref && status?.playing) {
+      // 서버가 진행 중이라고 답한 대국은 화면에 이전 결과가 남아 있어도 절대 열지 않는다.
+      if (finishedUI) scheduleRecordRetry(ref, status);
+      return { kind: 'unknown' };
+    }
+
+    const key = ref ? 'game|' + recordKey(ref) : location.pathname + '|' + sans.join(' ');
+
+    if (ref && !rec) {
+      // 게임 번호가 있는 대국은 서버가 종료를 명시적으로 확인하기 전에는
+      // 화면에 남은 이전 결과나 종료 모달만으로 끝났다고 보지 않는다.
+      if (finishedUI) {
+        status && (status.checkedEnd = true); // 조회 시도 기록 용도로만 쓴다
+        // 쿨다운이 끝난 뒤에는 예약된 타이머가 남아 있어도 다시 확인을 시도한다.
+        const cooldownOver = retryAfter > 0 && Date.now() >= retryAfter;
+        if (!status?.pending && (!status?.timer || cooldownOver) && Date.now() >= retryAfter) {
+          requestRecord(ref, true).then(schedule);
         }
+        const current = records.get(recordKey(ref));
+        if (current) scheduleRecordRetry(ref, current);
         return { kind: 'unknown' };
       }
+      requestRecord(ref);
+      return { kind: 'unknown' };
     }
-    if (finishedUI || (key === stickyKey && sans.length === stickyMoves)) {
-      const game = rec ? gameFromRecord(rec, sans) : { sans, result, ...readPlayers() };
-      return { kind: 'finished', key, moves: sans.length, game };
+
+    if (!ref) {
+      // 게임 번호를 찾지 못한 화면: 빈 기보나 진행 중 기보, 종료 모달만 있는 화면은 차단한다.
+      // 실제 수 목록과 명백한 종료 결과가 모두 있을 때만 허용한다.
+      if (result) {
+        return { kind: 'finished', key, moves: sans.length, game: { sans, result, ...readPlayers() } };
+      }
+      return { kind: modal ? 'unknown' : 'playing' };
     }
-    // 결과 표시가 안 보이는 화면: 기록이 끝난 게임이고 수 개수까지 같을 때만 끝난 것으로 본다.
-    if (rec && rec.uci.length === sans.length) return { kind: 'finished', key, moves: sans.length, game: gameFromRecord(rec, sans) };
-    if (ref) requestRecord(ref);
-    return { kind: 'playing' };
+
+    // ref && rec: 서버가 끝난 게임으로 확인했다.
+    return { kind: 'finished', key, moves: sans.length, game: gameFromRecord(rec, sans) };
   }
 
   // ---------- 패널 ----------
@@ -332,6 +359,11 @@
         return;
       }
       if (game.pending) return; // 기록을 받아 오는 중. 패널이 곧 다시 물어본다.
+      if (readState().kind !== 'finished') {
+        // 진행 중이거나 종료를 확인할 수 없는 상태면 기보를 보내지 않고 패널을 닫는다.
+        removePanel();
+        return;
+      }
       if (game.uci || game.recordTried) {
         target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
         return;
@@ -343,6 +375,11 @@
         game.pending = false;
         game.recordTried = true;
         if (frame !== target || currentGame !== game) return;
+        // 보내기 직전에 종료 상태를 다시 확인한다. 진행 중이거나 종료를 확인할 수 없으면 보내지 않고 패널을 닫는다.
+        if (readState().kind !== 'finished') {
+          removePanel();
+          return;
+        }
         target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
       };
       if (!ref) return send();
@@ -356,7 +393,10 @@
         if (frame !== target || currentGame !== game) return;
         requestRecord(ref, true).then((rec) => {
           if (frame !== target || currentGame !== game) return;
-          if (urlRef && records.get(recordKey(ref))?.playing) return schedule();
+          if (records.get(recordKey(ref))?.playing) {
+            removePanel();
+            return;
+          }
           if (rec && (urlRef || rec.uci.length === game.sans.length)) {
             game.uci = rec.uci;
             game.sourceId = rec.sourceId;
@@ -427,13 +467,14 @@
     const state = readState();
     if (state.kind === 'finished') return open(state);
     // 화면으로는 끝난 게임인지 모를 때: 게임 번호가 있으면 사이트 기록을 바로 물어보고 끝난 게임이면 연다.
-    const ref = gameRef();
+    const ref = gameRef() || gameRefFromLinks();
     if (!ref) {
       if (state.kind === 'none') openPanel(null, MANUAL);
       return;
     }
     requestRecord(ref, true).then(() => {
-      if (root || gameRef()?.id !== ref.id) return;
+      const nowRef = gameRef() || gameRefFromLinks();
+      if (root || !nowRef || nowRef.id !== ref.id) return;
       const now = readState();
       if (now.kind === 'finished') open(now);
     });

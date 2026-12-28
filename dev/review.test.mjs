@@ -5,9 +5,10 @@ import vm from 'node:vm';
 import { recentGames, recordGame, readAnalysis, clearGames, gameKey } from '../extension/panel/history.js';
 import { explainMove } from '../extension/panel/coach.js';
 import {
-  AVATAR_SPRITES, avatarSvgDataUrl, openingEasterEgg, personaCopy, spriteFor, trainerCopy,
+  AVATAR_SPRITES, avatarSvgDataUrl, openingEasterEgg, personaCopy, spriteFor, toBanmal, trainerCopy,
 } from '../extension/panel/personas.js';
-import { MOODS, preloadAvatars } from '../extension/panel/avatar.js';
+import { MOODS, createAvatarStage, preloadAvatars } from '../extension/panel/avatar.js';
+import { createTrainer } from '../extension/panel/trainer.js';
 import {
   canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
   collectLines, preferEvaluation, judge, summarize, searchPosition, variationPosition,
@@ -590,4 +591,399 @@ test('지난 대국 결과가 화면에 남아도 서버가 진행 중으로 확
     await new Promise(resolve => setImmediate(resolve));
   }
   assert.equal(attempts, 0);
+});
+
+test('H-01/H-02 서버 429·네트워크 오류로도 남은 결과 1-0만 보고 패널을 열지 않음', async () => {
+  const cases = [
+    ['429', async () => new Response('', { status: 429 })],
+    ['network', async () => { throw new TypeError('network down'); }],
+  ];
+  for (const [label, fetchImpl] of cases) {
+    let toggle, attempts = 0;
+    const node = { querySelector: () => null, childNodes: [{ nodeType: 3, textContent: 'e4' }] };
+    const env = {
+      location: { pathname: '/game/live/123' }, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 },
+      window: { addEventListener() {} },
+      document: {
+        querySelectorAll: () => [node],
+        querySelector: s => s.includes('game-result') ? { textContent: '1-0' } : null,
+        createElement() { attempts++; },
+      },
+      chrome: { runtime: { onMessage: { addListener(fn) { toggle = fn; } } } },
+      MutationObserver: class { observe() {} },
+      fetch: fetchImpl,
+      setTimeout() { return 1; },
+    };
+    vm.runInNewContext(readFileSync(new URL('../extension/content.js', import.meta.url), 'utf8'), env);
+    toggle({ type: 'toggle-panel' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 0, label);
+  }
+});
+
+test('H-01/H-02 /play/online 링크로 찾은 게임 번호가 진행 중이면 패널을 열지 않음', async () => {
+  let toggle, attempts = 0;
+  const node = { querySelector: () => null, childNodes: [{ nodeType: 3, textContent: 'e4' }] };
+  const link = { getAttribute: name => name === 'href' ? '/game/live/789' : null };
+  const env = {
+    location: { pathname: '/play/online' }, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 },
+    window: { addEventListener() {} },
+    document: {
+      querySelectorAll: s => s.includes('game/') ? [link] : [node],
+      querySelector: s => s.includes('game-result') ? { textContent: '1-0' } : null,
+      createElement() { attempts++; },
+    },
+    chrome: { runtime: { onMessage: { addListener(fn) { toggle = fn; } } } },
+    MutationObserver: class { observe() {} },
+    fetch: async () => Response.json({ game: { isFinished: false, moveList: 'mC' } }),
+    setTimeout() { return 1; },
+  };
+  vm.runInNewContext(readFileSync(new URL('../extension/content.js', import.meta.url), 'utf8'), env);
+  toggle({ type: 'toggle-panel' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts, 0);
+});
+
+test('M-09 best/excellent 판정에서 대안 수가 있어도 모순 문구가 나오지 않음', () => {
+  const game = buildGame({ pgn: '1. e4 e5 2. Nf3 Nc6 1-0' });
+  for (const cls of ['best', 'excellent']) {
+    const evals = game.positions.map(() => null);
+    evals[0] = { cp: 20, mate: null, depth: 12, pv: ['d2d4'], bestmove: 'd2d4' };
+    const judged = game.moves.map(() => ({ cls: 'good', drop: 0, before: 50, after: 50 }));
+    judged[0] = { cls, drop: 0, before: 50, after: 50, isBest: false };
+    for (const persona of ['chesuni-mild', 'chesuni-spicy']) {
+      const copy = explainMove(game, 1, evals, judged, null, { persona });
+      assert.ok(copy.bestAlt, `${cls} ${persona} bestAlt`);
+      assert.equal(copy.bestAlt.san, 'd4');
+      assert.doesNotMatch(copy.explanation, /훨씬 나았어/, `${cls} ${persona}`);
+    }
+    for (const persona of ['chesuni-mild', 'chesuni-spicy']) {
+      const info = { isBest: false, bestAlt: { san: 'd4', line: ['d4'], pv: ['d2d4'] } };
+      const copy = personaCopy(persona, cls, info, '', '', 1);
+      assert.doesNotMatch(copy.explanation, /훨씬 나았어/, `${cls} ${persona} fallback`);
+    }
+  }
+});
+
+test('L-01 Sicilian Defense: Alapin Variation은 알라핀으로 먼저 인식', () => {
+  const egg = openingEasterEgg('Sicilian Defense: Alapin Variation');
+  assert.equal(egg?.key, 'opening_alapin');
+  assert.equal(egg?.ko, '알라핀');
+  for (const persona of ['chesuni-mild', 'chesuni-spicy']) {
+    for (let ply = 0; ply < 12; ply++) {
+      const copy = personaCopy(persona, 'book', {}, 'Sicilian Defense: Alapin Variation', '', ply);
+      assert.match(copy.headline, /알라핀/, `${persona} ply ${ply}`);
+      assert.doesNotMatch(copy.headline, /시실리안/, `${persona} ply ${ply}`);
+    }
+  }
+});
+
+test('L-02 런던 오프닝 대사에 "또 런던야?" 조사 깨짐이 없고 "또 런던이야?"가 생성됨', () => {
+  const heads = [];
+  for (let ply = 0; ply < 12; ply++) {
+    const spicy = personaCopy('chesuni-spicy', 'book', {}, 'London System', '', ply);
+    assert.doesNotMatch(spicy.headline, /또 런던야\?/, `ply ${ply}`);
+    heads.push(spicy.headline);
+  }
+  assert.ok(heads.includes('또 런던이야? 난 좋은데?'));
+  assert.ok(heads.some(h => /또 런던이야\?/.test(h)));
+});
+
+test('L-03 ply>=50 엔드게임 best 분기는 존댓말 없이 mild≠spicy', () => {
+  const polite = /합니다|습니다|입니다|예요|어요/;
+  const mildHeads = new Set();
+  const spicyHeads = new Set();
+  for (let ply = 50; ply < 62; ply++) {
+    const mild = personaCopy('chesuni-mild', 'best', {}, '', '', ply);
+    const spicy = personaCopy('chesuni-spicy', 'best', {}, '', '', ply);
+    assert.notEqual(mild.headline, spicy.headline, `ply ${ply} mild≠spicy`);
+    assert.doesNotMatch(mild.headline, polite, `ply ${ply} mild headline polite`);
+    assert.doesNotMatch(spicy.headline, polite, `ply ${ply} spicy headline polite`);
+    assert.doesNotMatch(mild.explanation, polite, `ply ${ply} mild explanation polite`);
+    assert.doesNotMatch(spicy.explanation, polite, `ply ${ply} spicy explanation polite`);
+    mildHeads.add(mild.headline);
+    spicyHeads.add(spicy.headline);
+  }
+  assert.ok([...mildHeads].some(h => /엔드게임/.test(h)));
+  assert.ok([...spicyHeads].some(h => /엔드게임/.test(h)));
+});
+
+test('L-04 toBanmal 체크메이트 문장이 "체크메이트가 끝나."로 바뀌지 않음', () => {
+  const converted = toBanmal('이 수로 체크메이트가 완성됩니다.');
+  assert.equal(converted, '이 수로 체크메이트야!');
+  assert.doesNotMatch(converted, /체크메이트가 끝나/);
+
+  const mate = buildGame({ pgn: '1. f3 e5 2. g4 Qh4# 0-1' });
+  const evals = mate.positions.map(() => ({ cp: 0, pv: [], depth: 12, mate: null }));
+  const judged = mate.moves.map(() => ({ cls: 'good' }));
+  judged[3] = { cls: 'best', drop: 0, before: 50, after: 50, isBest: true };
+  for (const persona of ['chesuni-mild', 'chesuni-spicy']) {
+    const copy = explainMove(mate, 4, evals, judged, null, { persona });
+    assert.ok(copy.explanation.includes('체크메이트'), persona);
+    assert.doesNotMatch(copy.explanation, /체크메이트가 끝나/, persona);
+  }
+});
+
+function createMemoryDocument() {
+  const makeElement = (tag) => {
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = {};
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      dataset: {},
+      childNodes: [],
+      style: {},
+      textContent: '',
+      eventListeners: listeners,
+      ownerDocument: null,
+      get className() { return [...classes].join(' '); },
+      set className(value) {
+        classes.clear();
+        for (const name of String(value).split(/\s+/).filter(Boolean)) classes.add(name);
+      },
+      classList: {
+        add: (...names) => names.forEach(name => classes.add(name)),
+        remove: (...names) => names.forEach(name => classes.delete(name)),
+        contains: name => classes.has(name),
+        toggle: (name, force) => {
+          const on = force === undefined ? !classes.has(name) : !!force;
+          if (on) classes.add(name);
+          else classes.delete(name);
+          return on;
+        },
+        [Symbol.iterator]: () => classes[Symbol.iterator](),
+      },
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+      hasAttribute(name) { return attrs.has(name); },
+      removeAttribute(name) { attrs.delete(name); },
+      append(...nodes) { this.childNodes.push(...nodes); },
+      replaceChildren(...nodes) { this.childNodes = [...nodes]; },
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      dispatch(type, event = {}) {
+        for (const fn of listeners[type] || []) fn(event);
+      },
+    };
+    Object.defineProperty(el, 'src', {
+      get() { return attrs.get('src') ?? ''; },
+      set(value) { attrs.set('src', String(value)); },
+      enumerable: true,
+      configurable: true,
+    });
+    return el;
+  };
+  const document = {
+    createElement(tag) {
+      const el = makeElement(tag);
+      el.ownerDocument = document;
+      return el;
+    },
+  };
+  return { document };
+}
+
+function textOf(node) {
+  const own = typeof node.textContent === 'string' ? node.textContent : '';
+  return [own, ...(node.childNodes || []).map(textOf)].filter(Boolean).join(' ');
+}
+
+function findNode(root, predicate) {
+  if (predicate(root)) return root;
+  for (const child of root.childNodes || []) {
+    const hit = findNode(child, predicate);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function clickButton(root, label) {
+  const btn = findNode(root, node => node.tagName === 'BUTTON' && node.textContent === label);
+  assert.ok(btn, `button ${label}`);
+  btn.dispatch('click', {});
+}
+
+function withMemoryDocument(fn) {
+  const { document } = createMemoryDocument();
+  const prevDocument = globalThis.document;
+  globalThis.document = document;
+  try {
+    return fn(document);
+  } finally {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+}
+
+test('M-04/M-05/M-10 아바타 스테이지 수동 포즈 유지·navKey 변경·reset·Space 키', () => {
+  withMemoryDocument(document => {
+    const stage = createAvatarStage();
+    const el = stage.el;
+    const frame = el.childNodes[0];
+    const prev = frame.childNodes[0];
+    const curr = frame.childNodes[1];
+    try {
+      stage.update('smug', { sprite: 'smug_2', navKey: '1|1|chesuni-spicy' });
+      assert.equal(el.dataset.mood, 'smug');
+      assert.equal(el.dataset.sprite, 'smug_2');
+      assert.equal(curr.dataset.sprite, 'smug_2');
+
+      el.dispatch('click', {});
+      assert.equal(el.dataset.sprite, 'smug');
+      assert.equal(curr.dataset.sprite, 'smug');
+
+      stage.update('smug', { sprite: 'smug_2', navKey: '1|1|chesuni-spicy' });
+      assert.equal(el.dataset.sprite, 'smug');
+      assert.equal(curr.dataset.sprite, 'smug');
+
+      stage.update('smug', { sprite: 'smug_2', navKey: '1|2|chesuni-spicy' });
+      assert.equal(el.dataset.sprite, 'smug_2');
+      assert.equal(curr.dataset.sprite, 'smug_2');
+
+      stage.reset();
+      assert.ok(!('mood' in el.dataset));
+      assert.ok(!('sprite' in el.dataset));
+      assert.ok(!('sprite' in curr.dataset));
+      assert.equal(curr.src, '');
+      assert.equal(prev.src, '');
+      assert.equal(curr.hasAttribute('src'), false);
+      assert.equal(prev.hasAttribute('src'), false);
+
+      let prevented = 0;
+      let stopped = 0;
+      el.dispatch('keydown', {
+        key: ' ',
+        preventDefault() { prevented++; },
+        stopPropagation() { stopped++; },
+      });
+      assert.equal(prevented, 1);
+      assert.equal(stopped, 1);
+      assert.equal(el.dataset.sprite, 'smug');
+    } finally {
+      stage.reset();
+    }
+  });
+});
+
+test('M-06 같은 게임에서 문제를 맞힌 뒤 leave→enter 재진입해도 정답 기록 유지', () => {
+  withMemoryDocument(document => {
+    const container = document.createElement('div');
+    const game = buildGame({ pgn: '1. e4 e5 2. Nf3 Nc6 1-0' });
+    const judged = game.moves.map(() => ({ cls: 'good' }));
+    judged[0] = { cls: 'mistake', drop: 20, before: 60, after: 40, secondGap: null };
+    judged[1] = { cls: 'blunder', drop: 30, before: 60, after: 30, secondGap: null };
+    const evals = game.positions.map(() => null);
+    evals[0] = { bestmove: 'e2e4', pv: ['e2e4'], depth: 12, cp: 20 };
+    evals[1] = { bestmove: 'e7e5', pv: ['e7e5'], depth: 12, cp: 0 };
+    const visited = [];
+    const trainer = createTrainer(container, {
+      getGame: () => game,
+      getEvals: () => evals,
+      getJudged: () => judged,
+      isAnalysisDone: () => true,
+      getPersona: () => 'default',
+      goToPuzzle: ply => visited.push(ply),
+    });
+    try {
+      trainer.enter();
+      assert.equal(trainer.handleMove({ move: { lan: 'e2e4', san: 'e4' } }), true);
+      assert.match(textOf(container), /완료 1 \/ 2 · 정답 1/);
+
+      trainer.leave();
+      trainer.enter();
+      assert.match(textOf(container), /완료 1 \/ 2 · 정답 1/);
+      assert.equal(visited[visited.length - 1], 1);
+    } finally {
+      trainer.reset();
+    }
+  });
+});
+
+test('M-07 뒤쪽 문제 완료 뒤 앞쪽에 새 실수가 추가되면 완료 화면 대신 ply 1로 이동', () => {
+  for (const mode of ['skip', 'solve']) {
+    withMemoryDocument(document => {
+      const container = document.createElement('div');
+      const game = buildGame({ pgn: '1. e4 e5 2. Nf3 Nc6 1-0' });
+      const judged = game.moves.map(() => ({ cls: 'good' }));
+      judged[1] = { cls: 'mistake', drop: 15, before: 55, after: 40, secondGap: null };
+      const evals = game.positions.map(() => null);
+      evals[0] = { bestmove: 'e2e4', pv: ['e2e4'], depth: 12, cp: 20 };
+      evals[1] = { bestmove: 'e7e5', pv: ['e7e5'], depth: 12, cp: 0 };
+      const visited = [];
+      const trainer = createTrainer(container, {
+        getGame: () => game,
+        getEvals: () => evals,
+        getJudged: () => judged,
+        isAnalysisDone: () => true,
+        getPersona: () => 'default',
+        goToPuzzle: ply => visited.push(ply),
+      });
+      try {
+        trainer.enter();
+        assert.equal(visited[visited.length - 1], 2, `${mode} starts at ply 2`);
+        if (mode === 'skip') {
+          clickButton(container, '건너뛰기');
+        } else {
+          assert.equal(trainer.handleMove({ move: { lan: 'e7e5', san: 'e5' } }), true);
+          clickButton(container, '결과 보기');
+        }
+        assert.match(textOf(container), /훈련 완료/, `${mode} completion`);
+
+        judged[0] = { cls: 'blunder', drop: 30, before: 60, after: 30, secondGap: null };
+        if (mode === 'skip') {
+          trainer.refresh();
+        } else {
+          trainer.leave();
+          trainer.enter();
+        }
+        const text = textOf(container);
+        assert.doesNotMatch(text, /훈련 완료/, `${mode} no completion`);
+        assert.equal(visited[visited.length - 1], 1, `${mode} moved to ply 1`);
+        assert.match(text, /1\. \(백 차례\)/, `${mode} ply 1 prompt`);
+      } finally {
+        trainer.reset();
+      }
+    });
+  }
+});
+
+test('M-08 오답 뒤 힌트 요청 시 코치가 book 상태가 되고 정답 입력 시 onHint(null)', () => {
+  withMemoryDocument(document => {
+    const container = document.createElement('div');
+    const game = buildGame({ pgn: '1. e4 e5 2. Nf3 Nc6 1-0' });
+    const judged = game.moves.map(() => ({ cls: 'good' }));
+    judged[0] = { cls: 'mistake', drop: 20, before: 60, after: 40, secondGap: null };
+    const evals = game.positions.map(() => null);
+    evals[0] = { bestmove: 'e2e4', pv: ['e2e4'], depth: 12, cp: 20 };
+    const hints = [];
+    const trainer = createTrainer(container, {
+      getGame: () => game,
+      getEvals: () => evals,
+      getJudged: () => judged,
+      isAnalysisDone: () => true,
+      getPersona: () => 'chesuni-mild',
+      onHint: value => hints.push(value),
+      goToPuzzle() {},
+    });
+    try {
+      trainer.enter();
+      assert.equal(trainer.handleMove({ move: { lan: 'g1f3', san: 'Nf3' } }), true);
+      let avatarEl = findNode(container, node => node.classList?.contains?.('coach-avatar-box'));
+      assert.ok(avatarEl);
+      assert.equal(avatarEl.dataset.mood, 'sweat');
+
+      clickButton(container, '💡 힌트');
+      avatarEl = findNode(container, node => node.classList?.contains?.('coach-avatar-box'));
+      assert.ok(avatarEl);
+      assert.equal(avatarEl.dataset.mood, 'book');
+      assert.equal(avatarEl.dataset.sprite, 'book_2');
+      assert.deepEqual(hints, ['e2']);
+      assert.match(textOf(container), /힌트: e2 칸/);
+
+      assert.equal(trainer.handleMove({ move: { lan: 'e2e4', san: 'e4' } }), true);
+      assert.deepEqual(hints, ['e2', null]);
+    } finally {
+      trainer.reset();
+    }
+  });
 });

@@ -18,15 +18,58 @@ else
   SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
 fi
 
+LOG=$(mktemp "${TMPDIR:-/tmp}/chessreview-build.XXXXXX")
+set +e
 xcodebuild -project ChessReview.xcodeproj -scheme ChessReview -configuration Release \
-  -derivedDataPath ../build "${SIGN[@]}" build | grep -E "error|BUILD" || true
+  -derivedDataPath ../build "${SIGN[@]}" build >"$LOG" 2>&1
+BUILD_STATUS=$?
+set -e
+
+grep -E "error|BUILD" "$LOG" || true
+rm -f "$LOG"
+if [ "$BUILD_STATUS" -ne 0 ]; then
+  echo "빌드 실패 (xcodebuild 종료 코드 $BUILD_STATUS). 기존 앱은 그대로 두었습니다."
+  exit 1
+fi
 
 APP="../build/Build/Products/Release/ChessReview.app"
-[ -d "$APP" ] || { echo "빌드 실패"; exit 1; }
+
+verify_app() {
+  local app="$1"
+  local exe="$app/Contents/MacOS/ChessReview"
+  local appex="$app/Contents/PlugIns/ChessReview Extension.appex"
+  local manifest="$appex/Contents/Resources/manifest.json"
+  [ -d "$app" ] || { echo "빌드 검증 실패: 앱이 없습니다: $app"; return 1; }
+  [ -x "$exe" ] || { echo "빌드 검증 실패: 실행 파일이 없습니다: $exe"; return 1; }
+  [ -d "$appex" ] || { echo "빌드 검증 실패: 확장 앱이 없습니다: $appex"; return 1; }
+  [ -f "$manifest" ] || { echo "빌드 검증 실패: manifest.json이 없습니다: $manifest"; return 1; }
+}
+verify_app "$APP" || exit 1
 
 mkdir -p "$HOME/Applications"
-rm -rf "$HOME/Applications/ChessReview.app"
-cp -R "$APP" "$HOME/Applications/"
+DEST="$HOME/Applications/ChessReview.app"
+NEW="$HOME/Applications/ChessReview.app.new"
+OLD="$HOME/Applications/ChessReview.app.old"
+rm -rf "$NEW" "$OLD"
+cp -R "$APP" "$NEW"
+verify_app "$NEW" || { rm -rf "$NEW"; exit 1; }
+
+# 기존 앱은 바로 지우지 않고 백업한 뒤 새 앱과 교체한다. 실패하면 기존 앱을 되돌린다.
+if [ -e "$DEST" ]; then
+  if ! mv "$DEST" "$OLD"; then
+    echo "설치 실패: 기존 앱을 백업하지 못했습니다."
+    rm -rf "$NEW"
+    exit 1
+  fi
+fi
+if mv "$NEW" "$DEST"; then
+  rm -rf "$OLD"
+else
+  echo "설치 실패: 새 앱을 옮기지 못해 기존 앱을 되돌립니다."
+  rm -rf "$NEW"
+  if [ -e "$OLD" ]; then mv "$OLD" "$DEST"; fi
+  exit 1
+fi
 
 # 빌드 폴더에 남은 앱도 Safari가 확장으로 잡아서 목록에 두 개가 뜬다. 등록을 풀고 지운다.
 LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister

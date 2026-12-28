@@ -322,6 +322,7 @@ function liveSet(fen) {
 async function livePump() {
   live.pumping = true;
   const gen = live.gen;
+  let request = live.want;
   try {
     if (!live.engine) {
       const engine = newEngine();
@@ -333,7 +334,7 @@ async function livePump() {
       live.engine = engine;
     }
     while (gen === live.gen && live.want?.ready && !live.want.done) {
-      const request = live.want;
+      request = live.want;
       const { key, fen, ply } = request;
       if (isTerminal(fen)) {
         request.done = true;
@@ -354,6 +355,7 @@ async function livePump() {
       live.running = false;
       if (live.want !== request) continue;
       request.done = true;
+      live.error = '';
       if (live.lines.length) {
         lineCache.set(key, live.lines);
         if (lineCache.size > LINE_CACHE_MAX) lineCache.delete(lineCache.keys().next().value);
@@ -363,12 +365,19 @@ async function livePump() {
     if (gen === live.gen) {
       live.engine?.terminate();
       live.engine = null;
-      live.error = err.message || String(err);
+      // 다른 포지션으로 이미 넘어갔다면 이전 탐색의 실패는 새 탐색을 막지 않는다.
+      if (request && live.want === request) {
+        live.error = err.message || String(err);
+        request.failures = (request.failures || 0) + 1;
+        if (request.failures >= 2) request.done = true;
+      }
     }
   } finally {
     if (gen === live.gen) {
       live.running = false;
       live.pumping = false;
+      const pending = live.want;
+      if (pending && pending.ready && !pending.done) livePump();
       scheduleRender();
     }
   }
@@ -681,6 +690,11 @@ const trainer = createTrainer($('trainCard'), {
   isAnalysisDone: () => state.done,
   goToPuzzle,
   exitPuzzle,
+  onHint: (square) => {
+    state.trainHint = square || null;
+    if (!square) state.trainRevealArrow = null;
+    if (state.game) scheduleRender();
+  },
   playSound: (kind) => playSoundKind(kind === 'correct' ? 'correct' : 'wrong', false),
   getPersona: () => persona,
 });
@@ -762,6 +776,8 @@ async function startReview(input) {
   boardKey = '';
   detailKey = '';
   linesKey = '';
+  detailAvatar.reset();
+  lastDetailNavKey = '';
   summaryMemo = { game: null, judged: null, value: null };
   coachMemo = { game: null, ply: -1, judged: null, persona: null, value: null };
   summaryRenderedGame = null;
@@ -858,6 +874,8 @@ function showLoader(error) {
   applyBoardThreat(null);
   board.setThreat(null);
   trainer.reset();
+  detailAvatar.reset();
+  lastDetailNavKey = '';
   applyTab('review');
   $('trainCount').hidden = true;
   $('trainCount').textContent = '0';
@@ -1243,8 +1261,8 @@ function renderDetail() {
     lastDetailNavKey = '';
     const next = nextBest();
     const key = JSON.stringify([
-      'var', state.runId, state.vIdx, ply, state.variation.moves.length,
-      evalLabel(curEval()), next && next.san, isTerminal(curFen()),
+      'var', state.runId, state.vIdx, ply, state.variation.moves.length, curFen(),
+      evalLabel(curEval()), next && next.san, next && next.pv, isTerminal(curFen()),
     ]);
     if (key === detailKey) return;
     detailKey = key;
@@ -1263,7 +1281,12 @@ function renderDetail() {
       const btn = el('button', 'best-move', next ? next.san : '계산 중…');
       btn.type = 'button';
       btn.disabled = !next;
-      if (next) btn.addEventListener('click', () => next.play());
+      if (next) {
+        btn.addEventListener('click', () => {
+          const fresh = nextBest();
+          if (fresh) fresh.play();
+        });
+      }
       row.append(btn);
     }
     box.append(row, el('p', 'dim', '버튼을 계속 누르면 최선 수순이 이어집니다. 판에서 직접 둬도 됩니다.'));
@@ -1320,7 +1343,6 @@ function renderDetail() {
   }
 
   const mood = coach.mood || 'smug';
-  const sprite = coach.sprite || mood;
   const head = box.querySelector('.head');
   const wrap = box.querySelector('.coach-wrap');
   const bubble = wrap && wrap.querySelector('.coach-bubble');
@@ -1329,14 +1351,14 @@ function renderDetail() {
   // 같은 수에서 엔진 평가·깊이만 갱신되는 경우: DOM(특히 아바타)을 붙였다 떼지 않고 제자리 갱신.
   if (!navigated && head && wrap && bubble && meta && wrap.contains(detailAvatar.el)) {
     head.replaceChildren(...detailHead(move, j, evals[ply]).childNodes);
-    detailAvatar.update(mood, { sprite });
+    detailAvatar.update(mood, { sprite: coach.sprite || mood, navKey });
     updateDetailBubble(bubble, coach, persona);
     fillDetailMeta(meta, coach, ply);
     return;
   }
 
   lastDetailNavKey = navKey;
-  detailAvatar.update(mood, { sprite });
+  detailAvatar.update(mood, { sprite: coach.sprite || mood, navKey });
 
   const nextHead = detailHead(move, j, evals[ply]);
   const nextMeta = fillDetailMeta(el('div', 'detail-meta'), coach, ply);
@@ -1370,7 +1392,7 @@ function renderLines() {
   const depth = lines.length ? Math.max(...lines.map((l) => l.depth)) : 0;
   const key = JSON.stringify([
     fen, atTerminalEnd(), liveLines, live.error,
-    lines.map((l) => [l.depth, l.cp, l.mate, l.pv.slice(0, 8).join(' ')]),
+    lines.map((l) => [l.depth, l.cp, l.mate, l.pv.slice(0, 12).join(' ')]),
   ]);
   if (key === linesKey) return;
   linesKey = key;
@@ -1813,8 +1835,21 @@ function toggleSettings() {
   $('settingsBtn').setAttribute('aria-expanded', String(open));
 }
 
+let helpPrevFocus = null;
 function setHelpOpen(open) {
-  $('helpModal').hidden = !open;
+  const modal = $('helpModal');
+  if (open) {
+    if (!modal.hidden) return;
+    helpPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modal.hidden = false;
+    $('closeHelpBtn')?.focus();
+    return;
+  }
+  if (modal.hidden) return;
+  modal.hidden = true;
+  const prev = helpPrevFocus;
+  helpPrevFocus = null;
+  if (prev && prev.isConnected && typeof prev.focus === 'function') prev.focus();
 }
 
 function toggleHelp() {
@@ -1825,6 +1860,7 @@ function toggleHelp() {
 
 // 처리했으면 true. 패널에 포커스가 없을 때는 chess.com 페이지가 누른 키를 넘겨준다.
 function handleKey(key) {
+  if (!$('helpModal').hidden) return true;
   if (key === '?') {
     toggleHelp();
     return true;
@@ -2148,12 +2184,15 @@ bindEvalGraph($('graph'), $('graphTip'), () => state, (p) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    if (!$('helpModal').hidden) {
+  if (e.defaultPrevented) return;
+  if (!$('helpModal').hidden) {
+    if (e.key === 'Escape') {
       e.preventDefault();
       setHelpOpen(false);
-      return;
     }
+    return;
+  }
+  if (e.key === 'Escape') {
     if (!$('settingsPopover').hidden) {
       e.preventDefault();
       closeSettings();
@@ -2175,6 +2214,10 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === ' ') {
+    const active = document.activeElement;
+    if (active instanceof Element && active.matches('button, [role="button"], a, summary')) return;
+  }
   if (handleKey(e.key)) e.preventDefault();
 });
 

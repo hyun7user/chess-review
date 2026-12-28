@@ -248,7 +248,7 @@ function buildExplanation(cls, info, j, opening, openingName, ply) {
   const before = hasNum(j.before) ? Number(j.before) : info.before;
   const after = hasNum(j.after) ? Number(j.after) : info.after;
 
-  if (Number.isFinite(drop) && drop >= 5) {
+  if (Number.isFinite(drop) && drop >= 5 && !j.isBest) {
     if (Number.isFinite(before) && Number.isFinite(after)) {
       add(`승률이 ${Math.round(before)}%에서 ${Math.round(after)}%로 떨어졌습니다 (-${Math.round(drop)}%p).`);
     } else {
@@ -281,7 +281,7 @@ function buildExplanation(cls, info, j, opening, openingName, ply) {
 
     if (info.refutation) {
       if (info.refCaptureCritical) {
-        add(`상대가 ${info.refutation.san}로 응징할 수 있습니다.`);
+        add(`상대가 ${info.refutation.san} 수로 응징할 수 있습니다.`);
       } else {
         add(`상대의 최선 응수는 ${info.refutation.san}입니다.`);
       }
@@ -294,11 +294,11 @@ function buildExplanation(cls, info, j, opening, openingName, ply) {
       if (info.missedMate) {
         add(`대신 ${info.bestAlt.line.join(' ')} 수순으로 강제 체크메이트를 만들 수 있었습니다.`);
       } else if (info.bestAltCaptureCritical) {
-        add(`대신 ${info.bestAlt.san}로 상대 ${josa(info.bestAltCapture.capturedKo, '을', '를')} 잡을 수 있었습니다.`);
+        add(`대신 ${info.bestAlt.san} 수로 상대 ${josa(info.bestAltCapture.capturedKo, '을', '를')} 잡을 수 있었습니다.`);
       } else if (info.bestAlt.line.length >= 2) {
         add(`가장 좋은 대안은 ${info.bestAlt.line.join(' ')} 수순이었습니다.`);
       } else {
-        add(`가장 좋은 대안은 ${info.bestAlt.san} 수였습니다.`);
+        add(`더 좋은 수는 ${info.bestAlt.san}였습니다.`);
       }
     }
 
@@ -601,7 +601,13 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
   let sprite = null;
 
   if (isChesuni(persona)) {
-    const personaInfo = { ...info, sacType, isStalemate };
+    const personaInfo = {
+      ...info,
+      sacType,
+      isStalemate,
+      drop: Number(j.drop),
+      isBest: !!j.isBest,
+    };
     const copy = personaCopy(persona, cls, personaInfo, openingName, explanation, ply);
     if (copy) {
       headline = copy.headline ?? headline;
@@ -609,6 +615,11 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
       if (copy.mood) mood = copy.mood;
       if (copy.sprite) sprite = copy.sprite;
     }
+  } else if (explanation && explanation === headline) {
+    explanation =
+      cls === 'good' || cls === 'default'
+        ? '큰 손실 없이 다음 계획을 준비할 수 있는 안정적인 선택입니다.'
+        : '';
   }
 
   return {

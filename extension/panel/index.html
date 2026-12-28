@@ -175,13 +175,13 @@
           <div class="bar"><div id="progressFill"></div></div>
         </div>
 
-        <div class="seg-tabs main-tabs">
-          <button id="tabReviewBtn" class="seg-tab active" type="button" data-tab="review">복기</button>
-          <button id="tabSummaryBtn" class="seg-tab" type="button" data-tab="summary">요약</button>
-          <button id="tabTrainBtn" class="seg-tab" type="button" data-tab="train">실수 훈련 <span id="trainCount" class="tab-badge" hidden>0</span></button>
+        <div class="seg-tabs main-tabs" role="tablist" aria-label="복기 보기">
+          <button id="tabReviewBtn" class="seg-tab active" type="button" role="tab" aria-selected="true" aria-controls="paneReview" data-tab="review">복기</button>
+          <button id="tabSummaryBtn" class="seg-tab" type="button" role="tab" aria-selected="false" aria-controls="paneSummary" data-tab="summary">요약</button>
+          <button id="tabTrainBtn" class="seg-tab" type="button" role="tab" aria-selected="false" aria-controls="paneTrain" data-tab="train">실수 훈련 <span id="trainCount" class="tab-badge" hidden>0</span></button>
         </div>
 
-        <div id="paneReview" class="tab-pane">
+        <div id="paneReview" class="tab-pane" role="tabpanel" aria-labelledby="tabReviewBtn">
           <div id="detail" class="card detail"></div>
           <div id="lines" class="card lines"></div>
           <div id="variation" class="card variation" hidden></div>
@@ -194,7 +194,7 @@
           <div id="moves" class="card moves"></div>
         </div>
 
-        <div id="paneSummary" class="tab-pane" hidden>
+        <div id="paneSummary" class="tab-pane" role="tabpanel" aria-labelledby="tabSummaryBtn" hidden>
           <div id="summaryHero" class="card summary-hero"></div>
           <div id="phaseCard" class="card phase-card"></div>
           <table id="summary" class="card summary">
@@ -215,7 +215,7 @@
           </div>
         </div>
 
-        <div id="paneTrain" class="tab-pane" hidden>
+        <div id="paneTrain" class="tab-pane" role="tabpanel" aria-labelledby="tabTrainBtn" hidden>
           <div id="trainCard" class="card train-card"></div>
         </div>
       </div>

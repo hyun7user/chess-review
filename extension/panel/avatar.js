@@ -1,5 +1,5 @@
 // 체순이 아바타 스테이지: 영속 DOM, 2중 레이어 무깜빡임 크로스페이드, 표정별 모션·이펙트.
-import { AVATAR_SPRITES, SPRITE_GROUPS, avatarWebpUrl, setAvatar } from './personas.js';
+import { AVATAR_SPRITES, SPRITE_GROUPS, setAvatar, preloadWebp } from './personas.js';
 
 export const MOODS = ['smug', 'brilliant', 'happy', 'book', 'sweat', 'panic'];
 
@@ -9,11 +9,38 @@ export function preloadAvatars() {
   if (typeof Image === 'undefined') return;
   preloaded = true;
   for (const sprite of AVATAR_SPRITES) {
-    const img = new Image();
-    img.src = avatarWebpUrl(sprite);
-    const p = img.decode?.();
+    const p = preloadWebp(sprite);
     if (p && typeof p.catch === 'function') p.catch(() => {});
   }
+}
+
+function prefersReducedMotion() {
+  try {
+    return !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  } catch {
+    return false;
+  }
+}
+
+function requestFrame(fn) {
+  let cancelled = false;
+  let id;
+  if (typeof globalThis.requestAnimationFrame === 'function') {
+    id = globalThis.requestAnimationFrame(() => {
+      if (!cancelled) fn();
+    });
+    return () => {
+      cancelled = true;
+      if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(id);
+    };
+  }
+  id = setTimeout(() => {
+    if (!cancelled) fn();
+  }, 0);
+  return () => {
+    cancelled = true;
+    clearTimeout(id);
+  };
 }
 
 function buildFx(doc, mood) {
@@ -61,9 +88,14 @@ export function createAvatarStage({ size = 'detail' } = {}) {
 
   let currentMood = '';
   let currentSprite = '';
+  let manualSprite = '';
+  let lastAutoKey = '';
+  let currentNavKey = '';
   let prevTimer = 0;
   let motionTimer = 0;
   let fxTimer = 0;
+  let cancelEnterFrame = null;
+  let cancelMotionFrame = null;
 
   function clearMoodClasses() {
     for (const cls of [...frame.classList]) {
@@ -81,33 +113,54 @@ export function createAvatarStage({ size = 'detail' } = {}) {
     clearTimeout(fxTimer);
     fxTimer = 0;
     fx.replaceChildren();
+    if (prefersReducedMotion()) return;
     const nodes = buildFx(doc, mood);
     if (!nodes.length) return;
     fx.append(...nodes);
     fxTimer = setTimeout(() => {
       fx.replaceChildren();
       fxTimer = 0;
-    }, 520);
+    }, 620);
   }
 
   function triggerMotion(mood) {
     clearTimeout(motionTimer);
     motionTimer = 0;
+    if (cancelMotionFrame) {
+      cancelMotionFrame();
+      cancelMotionFrame = null;
+    }
     clearMotionClasses();
     frame.classList.remove('is-idle');
-    void frame.offsetWidth;
-    frame.classList.add(`motion-${mood}`);
+    if (prefersReducedMotion()) {
+      clearTimeout(fxTimer);
+      fxTimer = 0;
+      fx.replaceChildren();
+      return;
+    }
     spawnFx(mood);
-    motionTimer = setTimeout(() => {
-      frame.classList.remove(`motion-${mood}`);
-      frame.classList.add('is-idle');
-      motionTimer = 0;
-    }, 420);
+    cancelMotionFrame = requestFrame(() => {
+      cancelMotionFrame = null;
+      frame.classList.add(`motion-${mood}`);
+      motionTimer = setTimeout(() => {
+        frame.classList.remove(`motion-${mood}`);
+        frame.classList.add('is-idle');
+        motionTimer = 0;
+      }, 420);
+    });
   }
 
-  function update(mood, { sprite, forceAnimate = false } = {}) {
+  function update(mood, { sprite, forceAnimate = false, navKey = '' } = {}) {
     const nextMood = MOODS.includes(mood) ? mood : 'smug';
-    const nextSprite = AVATAR_SPRITES.includes(sprite) ? sprite : nextMood;
+    const autoSprite = AVATAR_SPRITES.includes(sprite) ? sprite : nextMood;
+    const autoKey = `${navKey}|${nextMood}`;
+    if (autoKey !== lastAutoKey) {
+      manualSprite = '';
+      lastAutoKey = autoKey;
+    }
+    currentNavKey = navKey;
+    const nextSprite = manualSprite || autoSprite;
+    const reduced = prefersReducedMotion();
     el.dataset.mood = nextMood;
     el.dataset.sprite = nextSprite;
     clearMoodClasses();
@@ -116,6 +169,10 @@ export function createAvatarStage({ size = 'detail' } = {}) {
     if (!currentSprite) {
       clearTimeout(prevTimer);
       prevTimer = 0;
+      if (cancelEnterFrame) {
+        cancelEnterFrame();
+        cancelEnterFrame = null;
+      }
       setAvatar(curr, nextSprite);
       curr.classList.add('entered');
       prev.classList.remove('show');
@@ -135,8 +192,18 @@ export function createAvatarStage({ size = 'detail' } = {}) {
       }, 190);
       curr.classList.remove('entered');
       setAvatar(curr, nextSprite);
-      void curr.offsetWidth;
-      curr.classList.add('entered');
+      if (cancelEnterFrame) {
+        cancelEnterFrame();
+        cancelEnterFrame = null;
+      }
+      if (reduced) {
+        curr.classList.add('entered');
+      } else {
+        cancelEnterFrame = requestFrame(() => {
+          cancelEnterFrame = null;
+          curr.classList.add('entered');
+        });
+      }
       currentMood = nextMood;
       currentSprite = nextSprite;
       triggerMotion(nextMood);
@@ -145,6 +212,10 @@ export function createAvatarStage({ size = 'detail' } = {}) {
 
     currentMood = nextMood;
     currentSprite = nextSprite;
+    // 같은 스프라이트여도 SVG에 고착돼 있으면 준비된 WebP로 다시 복구한다.
+    if (typeof curr.src === 'string' && curr.src.startsWith('data:image/svg+xml')) {
+      setAvatar(curr, nextSprite);
+    }
     if (forceAnimate) triggerMotion(nextMood);
   }
 
@@ -153,13 +224,15 @@ export function createAvatarStage({ size = 'detail' } = {}) {
     const group = SPRITE_GROUPS[m] || [m];
     const pos = group.indexOf(currentSprite);
     const nextSprite = group[(pos + 1) % group.length];
-    update(m, { sprite: nextSprite, forceAnimate: true });
+    update(m, { sprite: nextSprite, forceAnimate: true, navKey: currentNavKey });
+    manualSprite = nextSprite;
   }
 
   el.addEventListener('click', reactivate);
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
       e.preventDefault();
+      e.stopPropagation();
       reactivate();
     }
   });
@@ -168,12 +241,34 @@ export function createAvatarStage({ size = 'detail' } = {}) {
     clearTimeout(prevTimer);
     clearTimeout(motionTimer);
     clearTimeout(fxTimer);
+    if (cancelEnterFrame) {
+      cancelEnterFrame();
+      cancelEnterFrame = null;
+    }
+    if (cancelMotionFrame) {
+      cancelMotionFrame();
+      cancelMotionFrame = null;
+    }
     prevTimer = 0;
     motionTimer = 0;
     fxTimer = 0;
     currentMood = '';
     currentSprite = '';
+    manualSprite = '';
+    lastAutoKey = '';
+    currentNavKey = '';
+    curr.removeAttribute('src');
+    prev.removeAttribute('src');
+    if (curr.dataset) {
+      delete curr.dataset.sprite;
+      delete curr.dataset.avatarReq;
+      delete curr.dataset.avatarFallback;
+    }
+    delete el.dataset.mood;
+    delete el.dataset.sprite;
+    curr.classList.remove('entered');
     prev.classList.remove('show');
+    clearMoodClasses();
     clearMotionClasses();
     frame.classList.remove('is-idle');
     fx.replaceChildren();
