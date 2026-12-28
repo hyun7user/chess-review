@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import vm from 'node:vm';
 import { recentGames, recordGame, readAnalysis, clearGames, gameKey } from '../extension/panel/history.js';
 import { explainMove } from '../extension/panel/coach.js';
-import { avatarSvgDataUrl, personaCopy, trainerCopy } from '../extension/panel/personas.js';
+import { avatarSvgDataUrl, openingEasterEgg, personaCopy, trainerCopy } from '../extension/panel/personas.js';
 import { MOODS, preloadAvatars } from '../extension/panel/avatar.js';
 import {
   canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
@@ -290,6 +290,53 @@ test('체순이 훈련 코치 문구가 트랙별로 구분됨', () => {
     assert.notEqual(mild.text, spicy.text, `${kind} distinct`);
     assert.ok(validMoods.has(mild.mood) && validMoods.has(spicy.mood), `${kind} mood`);
   }
+});
+
+test('체순이 디시콘 대사: 오프닝 확장·e4/d4·비숍·런평 반영', () => {
+  const polite = /합니다|습니다|입니다|예요|어요/;
+  for (const [name, ko] of [
+    ['Petrov Defense', '페트로프'],
+    ['Scandinavian Defense', '스칸디'],
+    ['Alapin Variation', '알라핀'],
+    ['Indian Defense', '인디언'],
+  ]) {
+    const egg = openingEasterEgg(name);
+    assert.ok(egg, name);
+    assert.equal(egg.ko, ko, name);
+  }
+  assert.equal(openingEasterEgg('London System').pyung, '런평...');
+  assert.equal(openingEasterEgg('French Defense').pyung, '프평...');
+
+  for (const ply of [0, 1, 2, 3]) {
+    const mildE4 = personaCopy('chesuni-mild', 'book', { san: 'e4' }, '', '', ply);
+    const spicyE4 = personaCopy('chesuni-spicy', 'book', { san: 'e4' }, '', '', ply);
+    assert.notEqual(mildE4.headline, spicyE4.headline);
+    assert.doesNotMatch(mildE4.headline, polite);
+    assert.doesNotMatch(spicyE4.headline, polite);
+  }
+  const mildE4 = personaCopy('chesuni-mild', 'book', { san: 'e4' }, '', '', 1);
+  const spicyE4 = personaCopy('chesuni-spicy', 'book', { san: 'e4' }, '', '', 1);
+  assert.match(mildE4.headline, /e4/);
+  assert.match(spicyE4.headline, /e4|체스/);
+
+  const mildD4 = personaCopy('chesuni-mild', 'book', { san: 'd4' }, '', '', 1);
+  const spicyD4 = personaCopy('chesuni-spicy', 'book', { san: 'd4' }, '', '', 1);
+  assert.match(mildD4.headline, /d4/);
+  assert.match(spicyD4.headline, /d4/);
+  assert.notEqual(mildD4.headline, spicyD4.headline);
+
+  const mildBishop = personaCopy('chesuni-mild', 'best', { pieceKo: '비숍', givesCheck: true }, '', '', 0);
+  const spicyBishop = personaCopy('chesuni-spicy', 'best', { pieceKo: '비숍', givesCheck: true }, '', '', 0);
+  assert.match(mildBishop.headline, /비숍 맛 좀 볼래\?/);
+  assert.match(spicyBishop.headline, /비숍 맛 좀 볼래\?/);
+  assert.notEqual(mildBishop.headline, spicyBishop.headline);
+
+  const mildBlunder = personaCopy('chesuni-mild', 'blunder', {}, 'London System', '', 0);
+  const spicyBlunder = personaCopy('chesuni-spicy', 'blunder', {}, 'London System', '', 0);
+  assert.match(spicyBlunder.headline, /런평\.\.\./);
+  assert.notEqual(mildBlunder.headline, spicyBlunder.headline);
+  assert.doesNotMatch(mildBlunder.headline, polite);
+  assert.doesNotMatch(spicyBlunder.headline, polite);
 });
 
 test('무승부 기호 호환과 잘못된 승패 거절', () => {

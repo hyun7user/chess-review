@@ -191,10 +191,14 @@ export function setAvatar(img, mood) {
 
 export function openingEasterEgg(openingName) {
   const name = String(openingName || '');
-  if (/london/i.test(name)) return { key: 'opening_london', ko: '런던' };
-  if (/french/i.test(name)) return { key: 'opening_french', ko: '프렌치' };
+  if (/london/i.test(name)) return { key: 'opening_london', ko: '런던', pyung: '런평...' };
+  if (/french/i.test(name)) return { key: 'opening_french', ko: '프렌치', pyung: '프평...' };
   if (/caro[- ]?kann/i.test(name)) return { key: 'opening_carokann', ko: '카로칸' };
   if (/sicilian/i.test(name)) return { key: 'opening_sicilian', ko: '시실리안' };
+  if (/petrov|petroff|russian/i.test(name)) return { key: 'opening_petrov', ko: '페트로프' };
+  if (/scandinavian/i.test(name)) return { key: 'opening_scandinavian', ko: '스칸디' };
+  if (/alapin/i.test(name)) return { key: 'opening_alapin', ko: '알라핀' };
+  if (/indian/i.test(name)) return { key: 'opening_indian', ko: '인디언' };
   return null;
 }
 
@@ -271,12 +275,12 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
   if (info.isStalemate) {
     return spicy
       ? pick([
-          '어 스테일메이트네. 다 이겨놓고',
           '스테일메이트 ㅋ',
+          '난 무승부 좋은데? …아니 진짜 비겼네',
         ], p)
       : pick([
+          '난 무승부 좋은데?',
           '어어 스테일메이트네',
-          '킹 갈 데가 없어서 비겼어',
         ], p);
   }
 
@@ -284,12 +288,12 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
     return spicy
       ? pick([
           '체크메이트 ㅋ',
-          '컷',
-          'GG',
+          '이게 나야. 체크메이트',
+          '이긴 게임을 이기는 게 가장 어렵다. -라스커-',
         ], p)
       : pick([
-          '체크메이트! 깔끔해',
-          '메이트 성공!',
+          '축하해~ 체크메이트!',
+          '체크메이트! 위풍당당',
         ], p);
   }
 
@@ -299,214 +303,262 @@ function chesuniHeadline(persona, cls, info, openingName, ply = 0) {
       if (info.sacType === 'r' || sac === '룩') {
         return spicy
           ? pick([
-              '더 룩. 아니 진짜 던졌네',
-              '룩을 왜 거기다 놔? 어 되네',
-              '미친 룩을 그냥 버리네',
+              '더 룩!!!!!!!!! -고담체스-',
+              '더 룩!! 이게 나야',
+              '와아앙 룩 던졌네',
             ], p)
           : pick([
-              '더 룩! 진짜 던졌네',
-              '와 룩 희생이야',
+              '더 룩!! 와 쩔어!',
+              '탁월!! 룩 희생이야',
             ], p);
       }
       if (info.sacType === 'q' || sac === '퀸') {
         return spicy
           ? pick([
-              '퀸을 왜 거기다 놔?! 어 근데 되네',
-              '퀸 버리고 이기는 건 반칙 아니냐',
+              '탁월!! 퀸을 그냥 던지네',
+              '이게 나야. 퀸 희생',
+              '와아앙 퀸 버렸는데 되네',
             ], p)
           : pick([
-              '퀸을 버렸는데 정답이네',
-              '와 퀸 희생',
+              '와 쩔어! 퀸 희생이야',
+              '탁월!! 퀸을 버렸네',
+            ], p);
+      }
+      if (info.sacType === 'b' || sac === '비숍') {
+        return spicy
+          ? pick([
+              '비숍 맛 좀 볼래?',
+              '탁월!! 비숍 던졌네',
+            ], p)
+          : pick([
+              '와 쩔어! 비숍 맛 좀 볼래?',
+              '탁월!! 비숍 희생',
             ], p);
       }
       if (sac) {
         return spicy
           ? pick([
-              `${josa(sac, '을', '를')} 그냥 줘? 근데 이게 맞네`,
-              `야 ${sac} 버렸는데 상대가 못 받네`,
+              `탁월!! ${josa(sac, '을', '를')} 던졌네`,
+              `이게 나야. ${sac} 희생`,
+              `와아앙 ${josa(sac, '을', '를')} 그냥 주네`,
             ], p)
           : pick([
-              `와 ${sac} 희생!`,
-              `${josa(sac, '을', '를')} 과감하게 내주네`,
+              `와 쩔어! ${sac} 희생!`,
+              `탁월!! ${josa(sac, '을', '를')} 내주네`,
             ], p);
       }
       return spicy
         ? pick([
-            '아니 이걸 어떻게 봄',
-            '방금 거 찍었지 솔직히',
+            '탁월!! 이게 나야',
+            '와아앙 이걸 보네',
+            '체스는 스스로 말한다. -한스 니먼-',
           ], p)
         : pick([
-            '와 이걸 찾네',
-            '이건 진짜 탁월함',
+            '와 쩔어! 탁월!!',
+            '와아앙 진짜 탁월함',
           ], p);
     }
     case 'great':
       return spicy
         ? pick([
-            '이거 하나밖에 없었는데 찾았네',
-            '여기서 이걸 살려?',
-            '못 찾았으면 바로 갔는데',
+            '고수',
+            '이게 나야',
+            '위풍당당',
           ], p)
         : pick([
-            '딱 하나 있는 수 찾았네',
-            '유일수 적중',
-            '여기서 이걸 살렸네',
+            '고수네! 유일수 찾았어',
+            '긍정! 딱 하나 남은 수야',
+            '와 쩔어! 유일수',
           ], p);
     case 'best':
+      if (info.pieceKo === '비숍' && (info.givesCheck || info.fork?.isFork)) {
+        return spicy
+          ? pick([
+              '비숍 맛 좀 볼래?',
+              '고수',
+            ], p)
+          : pick([
+              '비숍 맛 좀 볼래? 딱 최선!',
+              '우헤헤 최선',
+            ], p);
+      }
       return spicy
         ? pick([
-            'ㅇㅇ 최선',
-            '오늘 왜 정상적으로 둬?',
-            '엔진이랑 똑같네',
-            '이건 맞지',
+            '고수',
+            '위풍당당',
+            '체스는 스스로 말한다. -한스 니먼-',
+            '이게 나야',
           ], p)
         : pick([
-            '딱 최선',
-            '정확해',
-            '엔진 픽 그대로네',
-            '깔끔하다',
+            '긍정! 최선이야',
+            '우헤헤 딱 최선',
+            '고수네',
+            '축하해~ 정확한 수야',
           ], p);
     case 'excellent':
       return spicy
         ? pick([
-            '거의 최선',
-            '오 이건 꽤 매운데',
-            '오 잘 뒀네',
+            '고수네',
+            '으흐흐흥 꽤 치네',
+            '긍정!',
           ], p)
         : pick([
-            '최선급이네',
-            '탄탄하게 뒀네',
-            '흐름 좋다',
+            '우헤헤 탄탄해',
+            '난 좋은데?',
+            '화이팅!! 흐름 좋다',
           ], p);
     case 'good':
       return spicy
         ? pick([
-            '무난',
-            '아직 별일 없네',
-            '그냥저냥',
+            '난 좋은데?',
+            '범부',
+            '으흐흐흥',
           ], p)
         : pick([
-            '무난해',
-            '안정적이네',
-            '괜찮은 수야',
+            '난 좋은데~',
+            '긍정! 무난해',
+            '화이팅!!',
           ], p);
     case 'book':
       if (egg) {
         return spicy
           ? pick([
-              `어 ${egg.ko}? 난 ${egg.ko} 좋은데`,
+              `난 ${egg.ko} 좋은데?`,
+              egg.pyung ? `${egg.ko}… ${egg.pyung}` : `어 ${egg.ko}? 난 ${egg.ko} 좋아`,
               `${egg.ko}네. 어디까지 외웠냐`,
-              `또 ${egg.ko}야? 뭐 좋지`,
             ], p)
           : pick([
-              `오 ${egg.ko}! 난 ${egg.ko} 좋아`,
-              `${egg.ko} 정석이네`,
+              `난 ${egg.ko} 좋은데~`,
+              `오 ${egg.ko} 정석이네`,
+            ], p);
+      }
+      if (p === 1 && info.san === 'e4') {
+        return spicy
+          ? pick([
+              '님도 e4 할래?',
+              '님도 체스 할래?',
+            ], p)
+          : pick([
+              'e4 출발! 화이팅!!',
+              '난 좋은데~ e4 정석',
+            ], p);
+      }
+      if (p === 1 && info.san === 'd4') {
+        return spicy
+          ? pick([
+              '난 d4 좋은데?',
+              'd4네. 런던 각이냐',
+            ], p)
+          : pick([
+              '난 d4 좋은데~',
+              'd4 출발! 화이팅!!',
             ], p);
       }
       return spicy
         ? pick([
-            '아직 책 구간',
-            '외운 티 나네',
-            '정석이네',
+            '난 좋은데?',
+            '아직 정석 구간',
+            '님도 체스 할래?',
           ], p)
         : pick([
-            '정석 구간이야',
-            '책대로 깔끔하네',
-            '이론수',
+            '정석 구간이야, 화이팅!!',
+            '난 좋은데~ 책대로 가는 중',
           ], p);
     case 'tricky':
       return spicy
         ? pick([
-            '최선은 아닌데 개귀찮겠네',
-            '일부러 꼬아놨네 ㅋ',
-            '상대 시간 없으면 걸리겠다',
+            '으흐흐흥',
+            '일루와잇!!',
+            '위풍당당 ㅋ 함정 팠네',
           ], p)
         : pick([
-            '상대가 막기 까다롭겠네',
-            '은근히 함정 팠네',
-            '까다롭게 흔들었어',
+            '우헤헤 까다롭게 뒀네',
+            '은근히 함정 팠어',
           ], p);
     case 'inaccuracy':
       return spicy
         ? pick([
-            '어 살짝 삐끗',
-            '그건 좀 애매한데',
-            '반허접',
+            '눈치이....',
+            '범부',
+            '뭐라고?',
           ], p)
         : pick([
-            '살짝 아쉽네',
-            '조금 느슨했어',
-            '살짝 삐끗했어',
+            '눈치이… 살짝 아쉬워',
+            '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -라스커-',
           ], p);
     case 'mistake':
       return spicy
         ? pick([
-            '어 이거 좀 크다',
-            '방금 손 미끄러졌냐',
-            '야 그건 좀 아니지',
+            egg?.pyung || '체평...',
+            '눈치이....',
+            '부정!',
+            '뭐라고?',
           ], p)
         : pick([
-            '앗 이건 좀 크다',
-            '흐름이 살짝 넘어갔네',
-            '실수 나왔어',
+            '앗, 눈치이… 실수야',
+            '부정! 이건 좀 아파',
           ], p);
     case 'miss':
       if (info.missedMate) {
         return spicy
           ? pick([
-              '야 체크메이트 있었는데',
-              '메이트를 그냥 지나가네',
+              '뭘 기대한 거야? 메이트 있었는데',
+              '뭐라고? 체크메이트 지나갔네',
+              '체평...',
             ], p)
           : pick([
-              '앗 체크메이트 기회였는데',
-              '메이트가 있었어',
+              '부정! 체크메이트 기회였는데',
+              '앗, 메이트가 있었어',
             ], p);
       }
       return spicy
         ? pick([
-            '주는 걸 왜 안 먹어',
-            '아 방금 끝낼 수 있었는데',
+            '좋은 수를 찾았다면, 더 나은 수를 찾아봐라. -라스커-',
+            '뭘 기대한 거야?',
+            '허접 ㅋㅋㅋ',
           ], p)
         : pick([
-            '아까워, 좋은 기회였는데',
-            '방금 거 잡았으면 좋았는데',
+            '아까워, 더 좋은 수가 있었어',
+            '눈치이… 기회 놓쳤네',
           ], p);
     case 'blunder':
       if (info.allowedMate) {
         return spicy
           ? pick([
-              '야 김체붕!! 메이트 줬잖아!!',
-              '반박하지 마 이게 체평이야',
-              '메이트 내줬네. 끝났다',
+              '야 김체붕!! 메이트 줬잖아',
+              '체평...',
+              '반박하지 마, 이것이 \'체평\'이야',
+              '허접 ㅋㅋㅋ',
             ], p)
           : pick([
-              '헉 메이트 허용했어',
-              '강제 메이트 길이 열렸어',
+              '부정! 메이트 허용했어',
+              '체평… 강제 메이트야',
             ], p);
       }
       return spicy
         ? pick([
-            '야 김체붕!! 방금 뭐 둔 거야!!',
-            '기물 그냥 주네 ㅋ',
-            '아니 그걸 왜 거기다 놔',
-            '탈탈 털렸네',
+            egg?.pyung || '체평...',
+            '허접 ㅋㅋㅋ',
+            '야 김체붕!',
+            '이게 왜 체평이야 재평이지',
+            '뭘 기대한 거야?',
           ], p)
         : pick([
-            '으아 이건 너무 크다',
-            '탈탈 털렸어',
-            '치명적인 블런더야',
+            '부정! 이건 너무 크다',
+            '체평… 다음엔 안 당하면 됨',
+            '이긴 경기보다 패배한 경기에서 더 많이 배운다. -님조비치-',
           ], p);
     default:
       return spicy
         ? pick([
-            '무난',
-            '아직 별일 없네',
-            '그냥저냥',
+            '난 좋은데?',
+            '범부',
+            '으흐흐흥',
           ], p)
         : pick([
-            '무난해',
-            '안정적이네',
-            '괜찮은 수야',
+            '난 좋은데~',
+            '긍정! 무난해',
+            '화이팅!!',
           ], p);
   }
 }
@@ -587,36 +639,36 @@ export function trainerCopy(persona, kind, vars = {}) {
     case 'prompt':
       return {
         text: spicy
-          ? '최선수 찾아봐. 이상한 거 누르지 말고'
-          : '여기서 더 좋은 수 찾아봐',
+          ? '일루와잇!! 최선수 찾아봐'
+          : '화이팅!! 여기서 더 좋은 수 찾아봐',
         mood: 'smug',
       };
     case 'correct':
       return {
         text: spicy
-          ? '오 맞췄네'
-          : '정답!',
+          ? '고수'
+          : '긍정! 정답이야',
         mood: 'happy',
       };
     case 'wrong':
       return {
         text: spicy
-          ? '가짠데요? 다시'
-          : '앗 땡, 다른 수 눌러봐',
+          ? '가짠데? 다시'
+          : '부정! 다른 수 눌러봐',
         mood: 'sweat',
       };
     case 'hint':
       return {
         text: spicy
-          ? `${square ? square + ' 칸 ' : ''}기물부터 봐`
-          : `${square ? square + ' 칸 ' : ''}기물 쪽을 봐봐`,
+          ? `눈치이… ${square ? square + ' 칸 ' : ''}기물부터 봐`
+          : `힌트! ${square ? square + ' 칸 ' : ''}기물 쪽을 봐봐`,
         mood: 'book',
       };
     case 'done':
       return {
         text: spicy
-          ? '끝. 실전에서도 좀 이렇게 둬'
-          : '훈련 끝! 수고했어',
+          ? '체크메이트 ㅋ 다 풀었네'
+          : '축하해~ 실수 훈련 끝!',
         mood: 'brilliant',
       };
     default:
