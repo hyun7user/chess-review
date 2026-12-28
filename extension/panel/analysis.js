@@ -292,15 +292,51 @@ export function toWhite(raw, fen) {
   const sign = fen.split(' ')[1] === 'w' ? 1 : -1;
   const conv = (v) => (v === null || v === undefined ? null : v * sign);
   const norm = (r) => ({
-    depth: r.depth,
+    depth: r.depth ?? raw.depth,
     cp: conv(r.cp),
     mate: conv(r.mate),
     pv: r.pv || [],
-    bestmove: r.bestmove ?? (r.pv && r.pv[0]) ?? null,
+    bestmove: r.bestmove,
   });
-  const out = norm(raw);
-  out.second = raw.second ? { ...norm(raw.second), depth: raw.second.depth ?? raw.depth } : null;
-  return out;
+  return normalizeEval({ ...norm(raw), second: raw.second && norm(raw.second) });
+}
+
+// 점수가 붙은 실제 수순을 기준으로 삼는다. 다른 수순의 꼬리를 이어 붙이지 않는다.
+export function normalizeEval(ev) {
+  const first = ev.pv?.[0] || ev.bestmove || null;
+  const second = ev.second && ev.second.depth === ev.depth ? normalizeEval(ev.second) : null;
+  return {
+    ...ev, bestmove: first, pv: ev.pv?.length ? ev.pv : first ? [first] : [],
+    second: second?.bestmove && second.bestmove !== first ? second : null,
+  };
+}
+
+// 전체 분석과 실시간 추천 모두 마지막 비가역 수 이후의 같은 이력을 사용한다.
+export function searchPosition(game, ply) {
+  let start = ply;
+  while (start > 0 && game.positions[start].split(' ')[4] !== '0') start--;
+  return { fen: game.positions[start], moves: game.moves.slice(start, ply).map(m => m.lan) };
+}
+
+export function preferEvaluation(current, candidate, live = false) {
+  if (!current || candidate.depth > current.depth) return candidate;
+  if (live && candidate.depth === current.depth && candidate.pv?.length) return candidate;
+  return current;
+}
+
+// 한 깊이의 후보들이 모두 모였을 때만 순위를 교체한다.
+export function collectLines(fen, count, publish) {
+  const size = Math.min(count, new Chess(fen).moves().length);
+  let pending = [];
+  return info => {
+    if (info.multipv === 1) pending = [];
+    if (info.multipv !== pending.length + 1 || !info.pv?.length) return;
+    if (pending.length && pending[0].depth !== info.depth) return;
+    const line = toWhite(info, fen);
+    if (pending.some(other => other.bestmove === line.bestmove)) return;
+    pending.push(line);
+    if (pending.length === size) publish(pending);
+  };
 }
 
 // ---------- 기물 희생 감지 ----------
@@ -899,18 +935,10 @@ export async function runAnalysis(game, engine, { preset = 'standard', opening =
   const evals = new Array(n).fill(null);
   const cancelled = () => (typeof isCancelled === 'function' ? !!isCancelled() : false);
 
-  // 반복 판정에 필요한 마지막 폰 이동 또는 잡기 이후의 수순을 엔진에 전달한다.
-  const historyStart = [];
-  let base = 0;
-  for (let i = 0; i < n; i++) {
-    if (game.positions[i].split(' ')[4] === '0') base = i;
-    historyStart.push(base);
-  }
   const evalAt = async (i, lim) => {
     if (i === n - 1 && game.terminal) return game.terminal;
-    const start = historyStart[i];
-    const moves = game.moves.slice(start, i).map(m => m.lan);
-    const raw = await engine.evaluate(game.positions[start], { ...lim, moves });
+    const { fen, moves } = searchPosition(game, i);
+    const raw = await engine.evaluate(fen, { ...lim, moves });
     return toWhite(raw, game.positions[i]);
   };
 

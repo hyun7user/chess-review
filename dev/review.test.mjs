@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis } from '../extension/panel/analysis.js';
+import { explainMove } from '../extension/panel/coach.js';
+import {
+  canReuseAnalysis, buildGame, exportAnnotatedPgn, runAnalysis, normalizeEval,
+  collectLines, preferEvaluation, judge, summarize, searchPosition,
+} from '../extension/panel/analysis.js';
 import { fetchGame, parseGameLink } from '../extension/panel/remote.js';
 import { Engine } from '../extension/panel/engine.js';
 
@@ -100,4 +104,57 @@ test('분석 모드, 대국 결과, 점수가 유효한 경우에만 저장된 �
   assert.equal(canReuseAnalysis(saved, { ...game, result: '1-0' }, 'fast'), false);
   saved.evals[0] = { cp: null, mate: null };
   assert.equal(canReuseAnalysis(saved, game, 'fast'), false);
+});
+
+const mateGame = () => buildGame({ pgn: '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0' });
+const score = (move, depth, cp = 0) => normalizeEval({ pv: [move], depth, cp, mate: null });
+
+test('저장된 최선 수와 평가 수순이 다르면 해설과 훈련 모두 평가 수순을 사용', () => {
+  const ev = normalizeEval({ bestmove: 'd8e7', pv: ['g7g6', 'h5f3'], depth: 18 });
+  assert.equal(ev.bestmove, 'g7g6');
+  assert.equal(ev.bestmove, ev.pv[0]);
+  assert.deepEqual(normalizeEval({ bestmove: 'g7g6' }).pv, ['g7g6']);
+  assert.deepEqual(normalizeEval(mateGame().terminal).pv, []);
+});
+
+test('후보 한 세트를 같은 깊이에서만 갱신하고 흑의 평가를 백 기준으로 변환', () => {
+  const frames = [];
+  const receive = collectLines(mateGame().positions[5], 2, lines => frames.push(lines));
+  const push = (depth, multipv, uci) => receive({ depth, multipv, pv: [uci], cp: 45 });
+  push(16, 1, 'd8e7');
+  push(15, 2, 'g7g6');
+  push(17, 1, 'g7g6');
+  push(17, 2, 'g7g6');
+  assert.equal(frames.length, 0);
+  push(17, 2, 'd8e7');
+  assert.deepEqual(frames[0].map(e => [e.bestmove, e.cp]), [['g7g6', -45], ['d8e7', -45]]);
+});
+
+test('늦게 도착한 일괄 분석이 같은 깊이 또는 더 깊은 실시간 결과를 덮어쓰지 않음', () => {
+  const deep = score('g7g6', 22);
+  const tie = score('d8e7', 22);
+  const shallow = score('d8e7', 12);
+  assert.equal(preferEvaluation(deep, shallow, true), deep);
+  assert.equal(preferEvaluation(deep, tie, false), deep);
+  assert.equal(preferEvaluation(tie, deep, true), deep);
+  assert.equal(preferEvaluation(shallow, deep, false), deep);
+});
+
+test('Nf6 직전 최선과 직후 응징을 구분하고 판정과 정확도를 다시 계산', () => {
+  const game = mateGame();
+  const evals = Array(game.positions.length).fill(null);
+  evals[5] = score('g8f6', 10);
+  evals[6] = score('h5h4', 10);
+  const old = summarize(game, judge(game, evals));
+  evals[5] = preferEvaluation(evals[5], score('g7g6', 22), true);
+  evals[6] = preferEvaluation(evals[6], { ...score('h5f7', 22), cp: null, mate: 1 }, true);
+  const judged = judge(game, evals);
+  const coach = explainMove(game, 6, evals, judged);
+  assert.equal(judged[5].cls, 'blunder');
+  assert.equal(coach.bestAlt.san, 'g6');
+  assert.equal(coach.bestAlt.pv[0], evals[5].bestmove);
+  assert.equal(coach.refutation.san, 'Qxf7#');
+  assert.equal(coach.refutation.pv[0], evals[6].bestmove);
+  assert.ok(summarize(game, judged).b.accuracy < old.b.accuracy);
+  assert.deepEqual(searchPosition(game, 6).moves, ['f1c4', 'b8c6', 'd1h5', 'g8f6']);
 });

@@ -46,7 +46,7 @@ export function createTrainer(containerEl, hooks = {}) {
       const move = game.moves[i];
       if (!j || !move || !TRAIN_CLASSES.has(j.cls)) continue;
       if (side !== 'all' && move.color !== side) continue;
-      out.push({ ply: i + 1, move, j });
+      out.push({ ply: i + 1, move, j, best: getEvals()[i]?.bestmove });
     }
     return out;
   }
@@ -211,9 +211,20 @@ export function createTrainer(containerEl, hooks = {}) {
     if (prevItem) {
       const sameIdx = items.findIndex((item) => item.ply === prevItem.ply);
       if (sameIdx !== -1) {
-        // 진행 중인 문제는 그대로 두고, 목록 위치만 다시 맞춘다.
+        // 재분석으로 정답이 바뀌면 이미 열린 힌트와 정답 화살표도 맞춘다.
         idx = sameIdx;
         correct = countSolvedInItems();
+        const best = items[idx].best;
+        if (best && prevItem.best !== best && !solved) {
+          if (revealed) showAnswer(items[idx], best);
+          else {
+            feedback = null;
+            if (hint) {
+              hint = best.slice(0, 2);
+              hooks.goToPuzzle?.(items[idx].ply, { hintSquare: hint });
+            }
+          }
+        }
         render();
         return;
       }
@@ -267,6 +278,11 @@ export function createTrainer(containerEl, hooks = {}) {
     if (!item || solved || revealed) return;
     const best = bestUciFor(item);
     if (!best) return;
+    showAnswer(item, best);
+    render();
+  }
+
+  function showAnswer(item, best) {
     const bestSan = bestSanFor(item, best);
     revealed = true;
     hint = null;
@@ -275,7 +291,6 @@ export function createTrainer(containerEl, hooks = {}) {
     hooks.goToPuzzle?.(item.ply, {
       revealArrow: { from: best.slice(0, 2), to: best.slice(2, 4) },
     });
-    render();
   }
 
   function advance() {

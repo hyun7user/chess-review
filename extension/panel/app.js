@@ -2,7 +2,7 @@ import {
   buildGame, winPercent, evalLabel, judge, summarize, uciLineToSan, runAnalysis, CLASS_INFO,
   BAD_CLASSES, TRAIN_CLASSES, DEPTH_PRESETS, detectPhases, exportAnnotatedPgn,
   tryMove, needsPromotion, kingInCheckSquare, materialState, lineFromUci, legalTargets,
-  isTerminal, toWhite, canReuseAnalysis,
+  isTerminal, canReuseAnalysis, normalizeEval, preferEvaluation, searchPosition, collectLines,
 } from './analysis.js';
 import { detectGameOpening } from './openings.js';
 import { explainMove } from './coach.js';
@@ -236,43 +236,52 @@ function renderSoundBtn() {
 
 // ---------- 지금 보는 포지션의 엔진 추천(여러 줄) ----------
 
-const live = { engine: null, pumping: false, running: false, fen: null, want: null, lines: [], error: '', gen: 0 };
-
-// 한 번 계산한 포지션은 기억해 둔다. 수를 앞뒤로 넘기거나 같은 자리로 돌아오면 다시 계산하지 않는다.
-// fen → { lines, done }  done 은 엔진이 한도까지 다 본 경우.
+const live = { engine: null, pumping: false, running: false, want: null, lines: [], error: '', gen: 0 };
 const lineCache = new Map();
 const LINE_CACHE_MAX = 600;
-function rememberLines(fen, lines, done) {
-  lineCache.delete(fen);
-  lineCache.set(fen, { lines, done });
-  if (lineCache.size > LINE_CACHE_MAX) lineCache.delete(lineCache.keys().next().value);
-}
 
 function atTerminalEnd() {
   return !!state.game?.terminal && !inVar() && state.ply === state.game.moves.length;
 }
 
+// 수 판정, 해설, 요약, 훈련은 같은 평가 배열을 읽는다.
+function acceptEvaluation(ply, candidate, fromLive) {
+  const old = state.evals[ply];
+  const next = preferEvaluation(old, candidate, fromLive);
+  if (old === next) return;
+  state.evals[ply] = next;
+  if (fromLive && state.done) {
+    clearTimeout(pendingSave);
+    pendingSave = setTimeout(flushLiveAnalysis, 500);
+  }
+  state.judged = judge(state.game, state.evals, state.opening);
+  syncTrainer();
+  scheduleRender();
+}
+
+// 일괄 분석이 더 깊으면 실시간 탐색이 따라잡을 때까지 그 수순을 표시한다.
+function recommendationLines() {
+  if (atTerminalEnd()) return [];
+  const top = !inVar() && state.evals[state.ply];
+  if (!top?.pv?.length) return live.lines.slice(0, liveLines);
+  // 같은 탐색에서 나온 후보만 한 세트로 보여 준다.
+  const lines = live.lines[0]?.pv === top.pv ? live.lines : [top, top.second];
+  return lines.filter(Boolean).slice(0, liveLines);
+}
+
 function liveSet(fen) {
-  if (atTerminalEnd()) fen = null;
-  if (live.want === fen) return;
-  live.want = fen;
+  const ply = inVar() ? null : state.ply;
+  const key = atTerminalEnd() ? null : ply === null ? 'var|' + fen : 'main|' + ply;
+  if ((live.want?.key ?? null) === key) return;
+  const cached = lineCache.get(key);
+  live.want = key ? { key, fen, ply, done: !!cached } : null;
+  live.lines = cached || [];
   live.error = '';
-  livePump();
+  if (live.running) live.engine.stop();
+  if (!live.pumping && live.want && !cached) livePump();
 }
 
 async function livePump() {
-  if (live.pumping) {
-    if (live.running) live.engine.stop();
-    return;
-  }
-  // 이미 다 계산해 둔 포지션이면 엔진을 깨우지 않는다.
-  const known = live.want && lineCache.get(live.want);
-  if (known && known.done && !live.running) {
-    live.fen = live.want;
-    live.lines = known.lines.slice();
-    scheduleRender();
-    return;
-  }
   live.pumping = true;
   const gen = live.gen;
   try {
@@ -280,54 +289,57 @@ async function livePump() {
       const engine = newEngine();
       await engine.init();
       if (gen !== live.gen) {
-        // 준비되는 사이에 기보가 바뀌었다. 이 엔진은 버린다.
         engine.terminate();
         return;
       }
-      engine.setOption('MultiPV', liveLines);
       live.engine = engine;
     }
-    while (gen === live.gen && live.want !== live.fen) {
-      const fen = live.want;
-      const cached = fen ? lineCache.get(fen) : null;
-      live.fen = fen;
-      live.lines = cached ? cached.lines.slice() : [];
-      scheduleRender();
-      if (!fen || isTerminal(fen) || (cached && cached.done)) continue;
-      live.running = true;
-      await live.engine.stream(fen, { depth: 22, movetime: 8000, multiPv: liveLines }, (info) => {
-        if (gen !== live.gen || live.want !== fen) return;
-        // 전에 보다 만 결과가 있으면, 새 계산이 그 깊이를 넘어설 때까지는 기억한 쪽을 보여 준다.
-        const old = live.lines[info.multipv - 1];
-        if (old && old.depth > info.depth) return;
-        live.lines[info.multipv - 1] = toWhite(info, fen);
-        rememberLines(fen, live.lines.slice(), false);
+    while (gen === live.gen && live.want && !live.want.done) {
+      const request = live.want;
+      const { key, fen, ply } = request;
+      if (isTerminal(fen)) {
+        request.done = true;
+        break;
+      }
+      const pos = ply === null ? { fen, moves: [] } : searchPosition(state.game, ply);
+      // 차선과의 점수 차이가 판정에 필요하므로 한 줄 표시에서도 두 후보를 분석한다.
+      const multiPv = ply === null ? liveLines : Math.max(2, liveLines);
+      const receive = collectLines(fen, multiPv, lines => {
+        if (gen !== live.gen || live.want !== request) return;
+        live.lines = lines;
+        if (ply !== null) acceptEvaluation(ply, { ...lines[0], second: lines[1] || null }, true);
         scheduleRender();
       });
+      live.running = true;
+      await live.engine.stream(pos.fen, { moves: pos.moves, depth: 22, movetime: 8000, multiPv }, receive);
+      if (gen !== live.gen) return;
       live.running = false;
-      if (gen === live.gen && live.want === fen && live.lines.length) rememberLines(fen, live.lines.slice(), true);
+      if (live.want !== request) continue;
+      request.done = true;
+      if (live.lines.length) {
+        lineCache.set(key, live.lines);
+        if (lineCache.size > LINE_CACHE_MAX) lineCache.delete(lineCache.keys().next().value);
+      }
     }
   } catch (err) {
     if (gen === live.gen) {
       live.engine?.terminate();
       live.engine = null;
       live.error = err.message || String(err);
-      scheduleRender();
     }
   } finally {
     if (gen === live.gen) {
       live.running = false;
       live.pumping = false;
-      // 엔진을 준비하는 동안 요청이 들어와 있었으면 이어서 처리한다.
-      if (live.engine && live.want !== live.fen) livePump();
-      else scheduleRender();
+      scheduleRender();
     }
   }
 }
 
 function liveStop() {
   if (live.engine) live.engine.terminate();
-  Object.assign(live, { engine: null, pumping: false, running: false, fen: null, want: null, lines: [], error: '', gen: live.gen + 1 });
+  lineCache.clear();
+  Object.assign(live, { engine: null, pumping: false, running: false, want: null, lines: [], error: '', gen: live.gen + 1 });
 }
 
 function setLines(n, { persist = true } = {}) {
@@ -335,13 +347,8 @@ function setLines(n, { persist = true } = {}) {
   liveLines = next;
   paintLines();
   if (persist) writeStore(LINES_KEY, String(liveLines));
-  lineCache.clear();
   threatCache.clear();
-  if (live.engine) {
-    live.engine.setOption('MultiPV', liveLines);
-    liveStop();
-    if (state.game) liveSet(curFen());
-  }
+  liveStop();
   if (state.game) {
     linesKey = '';
     render();
@@ -479,6 +486,18 @@ function readSavedIndex() {
   }
 }
 
+// 연속 갱신은 한 번에 기록하고, 사용자가 지운 기록은 되살리지 않는다.
+let pendingSave = null;
+function flushLiveAnalysis() {
+  if (pendingSave === null) return;
+  clearTimeout(pendingSave);
+  pendingSave = null;
+  if (state.done && state.game && readSavedIndex().includes(gameKey(state.game))) {
+    saveAnalysis(state.game, state.evals);
+  }
+}
+window.addEventListener('pagehide', flushLiveAnalysis);
+
 function removeSavedGame(game) {
   try {
     const key = gameKey(game);
@@ -498,7 +517,8 @@ function loadAnalysis(game) {
     const obj = JSON.parse(raw);
     if (canReuseAnalysis(obj, game, state.preset)) {
       $('progressMeta').textContent = game.moves.length + '수 · ' + DEPTH_PRESETS[obj.preset].label;
-      return obj.evals;
+      state.preset = obj.preset;
+      return obj.evals.map(normalizeEval);
     }
     return null;
   } catch {
@@ -699,6 +719,7 @@ async function startReview(input) {
     return false;
   }
 
+  flushLiveAnalysis();
   const myRun = ++state.runId;
   if (state.engine) state.engine.terminate();
   liveStop();
@@ -782,10 +803,7 @@ async function startReview(input) {
       isCancelled: () => myRun !== state.runId,
       onEval: (i, ev) => {
         if (myRun !== state.runId) return;
-        state.evals[i] = ev;
-        state.judged = judge(game, state.evals, state.opening);
-        syncTrainer();
-        scheduleRender();
+        acceptEvaluation(i, ev, false);
       },
       onPhase: ({ phase, done, total }) => {
         if (myRun !== state.runId) return;
@@ -807,6 +825,7 @@ async function startReview(input) {
 }
 
 function showLoader(error) {
+  flushLiveAnalysis();
   state.runId++;
   loadRun++; // 가져오던 링크가 있으면 버린다
   fetchRun++;
@@ -926,7 +945,7 @@ function render() {
 function curEval() {
   if (atTerminalEnd()) return state.game.terminal;
   if (!inVar() && state.evals[state.ply]) return state.evals[state.ply];
-  if (live.fen === curFen() && live.lines[0]) return live.lines[0];
+  if (live.lines[0]) return live.lines[0];
   return null;
 }
 
@@ -949,8 +968,8 @@ function renderHints() {
   const fen = curFen();
   const masked = trainer.isMasking();
   const hints = [];
-  if (!masked && !state.trainRevealArrow && arrowsOn && !(state.showBest && currentBest()) && live.fen === fen) {
-    live.lines.forEach((line, k) => {
+  if (!masked && !state.trainRevealArrow && arrowsOn && !(state.showBest && currentBest())) {
+    recommendationLines().forEach((line, k) => {
       const uci = line && line.pv[0];
       if (uci && k < HINT_STYLE.length) hints.push({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...HINT_STYLE[k] });
     });
@@ -1116,7 +1135,7 @@ function evalChip(ev) {
 // 변화수에서 다음에 둘 최선수. 실시간 엔진의 첫 줄을 쓰고, 아직 없으면 이미 이어 붙여 둔 다음 수를 쓴다.
 function nextBest() {
   const fen = curFen();
-  const top = live.fen === fen ? live.lines[0] : null;
+  const top = recommendationLines()[0];
   if (top && top.pv.length) {
     const first = lineFromUci(fen, top.pv, 1)[0];
     if (first) return { san: first.move.san, play: () => playLine(top.pv) };
@@ -1236,8 +1255,7 @@ let linesKey = '';
 function renderLines() {
   const box = $('lines');
   const fen = curFen();
-  const ready = live.fen === fen;
-  const lines = ready ? live.lines.slice(0, liveLines).filter(Boolean) : [];
+  const lines = recommendationLines();
   const depth = lines.length ? Math.max(...lines.map((l) => l.depth)) : 0;
   const key = JSON.stringify([
     fen, atTerminalEnd(), liveLines, live.error,
@@ -1264,7 +1282,7 @@ function renderLines() {
   }
   if (live.error) {
     box.append(el('div', 'empty', '엔진 오류: ' + live.error));
-    return;
+    if (!lines.length) return;
   }
   if (isTerminal(fen)) {
     box.append(el('div', 'empty', '더 둘 수가 없는 포지션입니다.'));
