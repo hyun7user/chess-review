@@ -1152,11 +1152,95 @@ function nextBest() {
 }
 
 let detailKey = '';
+let lastDetailNavKey = '';
+
+function detailHead(move, j, ev) {
+  const head = el('div', 'head');
+  head.append(el('span', 'mv', moveLabel(move)));
+  if (j) head.append(el('span', 'tag ' + j.cls, CLASS_INFO[j.cls]?.label || j.cls));
+  head.append(evalChip(ev));
+  return head;
+}
+
+function fillDetailMeta(meta, coach, ply) {
+  meta.replaceChildren();
+  if (Array.isArray(coach.motifs) && coach.motifs.length) {
+    const row = el('div', 'motif-row');
+    for (const m of coach.motifs) row.append(el('span', 'motif', m));
+    meta.append(row);
+  }
+  if (coach.bestAlt || coach.refutation) {
+    const row = el('div', 'best-line');
+    if (coach.bestAlt) {
+      const btn = el('button', 'best-move', `최선은 ${coach.bestAlt.san}`);
+      btn.type = 'button';
+      btn.title = '이 수를 대신 둬 보기';
+      btn.addEventListener('click', () => playPvFrom(ply - 1, coach.bestAlt.pv));
+      row.append(btn);
+    }
+    if (coach.refutation) {
+      const btn = el('button', 'refute-move', `응징 보기: ${coach.refutation.san}`);
+      btn.type = 'button';
+      btn.title = '응징 수순 보기';
+      btn.addEventListener('click', () => playPvFrom(ply, coach.refutation.pv));
+      row.append(btn);
+    }
+    meta.append(row);
+  }
+  return meta;
+}
+
+function detailBubble(coach, persona, animate) {
+  const bubble = el('div', 'coach-bubble' + (animate ? ' anim-bubble' : ''));
+  if (animate) bubble.addEventListener('animationend', () => bubble.classList.remove('anim-bubble'), { once: true });
+  const nameRow = el('div', 'coach-name-row');
+  const name = el('span', 'coach-name', persona === 'chesuni-spicy' ? '체순이 · 매운맛' : '체순이');
+  name.title = PERSONA_META[persona]?.label || persona;
+  nameRow.append(name);
+  bubble.append(nameRow);
+
+  const pCoach = el('p', 'coach');
+  pCoach.append(el('strong', '', coach.headline || ''));
+  bubble.append(pCoach);
+  if (coach.explanation) bubble.append(el('p', 'explain', coach.explanation));
+  return bubble;
+}
+
+function updateDetailBubble(bubble, coach, persona) {
+  const name = bubble.querySelector('.coach-name');
+  if (name) {
+    name.textContent = persona === 'chesuni-spicy' ? '체순이 · 매운맛' : '체순이';
+    name.title = PERSONA_META[persona]?.label || persona;
+  }
+  const pCoach = bubble.querySelector('.coach');
+  if (pCoach) {
+    let strong = pCoach.querySelector('strong');
+    if (!strong) {
+      strong = el('strong');
+      pCoach.replaceChildren(strong);
+    }
+    strong.textContent = coach.headline || '';
+  }
+  let explain = bubble.querySelector('.explain');
+  if (coach.explanation) {
+    if (!explain) {
+      explain = el('p', 'explain');
+      bubble.append(explain);
+    }
+    explain.textContent = coach.explanation;
+  } else if (explain) {
+    explain.remove();
+  }
+}
+
 function renderDetail() {
   const { game, ply, judged, evals } = state;
   const box = $('detail');
+  const navKey = `${state.runId}|${ply}|${persona}`;
+  const navigated = navKey !== lastDetailNavKey;
 
   if (inVar()) {
+    lastDetailNavKey = '';
     const next = nextBest();
     const key = JSON.stringify([
       'var', state.runId, state.vIdx, ply, state.variation.moves.length,
@@ -1187,6 +1271,7 @@ function renderDetail() {
   }
 
   if (ply === 0) {
+    lastDetailNavKey = '';
     const key = JSON.stringify(['start', state.runId]);
     if (key === detailKey) return;
     detailKey = key;
@@ -1207,77 +1292,73 @@ function renderDetail() {
     coach && coach.explanation,
     coach && coach.motifs,
     coach && coach.mood,
+    coach && coach.sprite,
     coach && coach.bestAlt && [coach.bestAlt.san, coach.bestAlt.pv],
     coach && coach.refutation && [coach.refutation.san, coach.refutation.pv],
   ]);
   if (key === detailKey) return;
   detailKey = key;
-  box.replaceChildren();
-
-  const head = el('div', 'head');
-  head.append(el('span', 'mv', moveLabel(move)));
-  if (j) head.append(el('span', 'tag ' + j.cls, CLASS_INFO[j.cls]?.label || j.cls));
-  head.append(evalChip(evals[ply]));
-  box.append(head);
 
   if (!j || !coach) {
+    lastDetailNavKey = '';
+    box.replaceChildren(detailHead(move, j, evals[ply]));
     box.append(el('p', 'dim', '이 수는 아직 분석 중입니다.'));
     return;
   }
 
-  if (isChesuni(persona)) {
-    const wrap = el('div', 'coach-wrap');
-    const mood = coach.mood || 'smug';
-    detailAvatar.update(mood, { sprite: coach.sprite || mood });
-    wrap.append(detailAvatar.el);
-
-    const bubble = el('div', 'coach-bubble anim-bubble');
-    const nameRow = el('div', 'coach-name-row');
-    const name = el('span', 'coach-name', persona === 'chesuni-spicy' ? '체순이 · 매운맛' : '체순이');
-    name.title = PERSONA_META[persona]?.label || persona;
-    nameRow.append(name);
-    bubble.append(nameRow);
-
-    const pCoach = el('p', 'coach');
-    pCoach.append(el('strong', '', coach.headline || ''));
-    bubble.append(pCoach);
-    if (coach.explanation) bubble.append(el('p', 'explain', coach.explanation));
-    wrap.append(bubble);
-    box.append(wrap);
-  } else {
+  if (!isChesuni(persona)) {
+    lastDetailNavKey = '';
     detailAvatar.reset();
+    box.replaceChildren(detailHead(move, j, evals[ply]));
     const pCoach = el('p', 'coach');
     pCoach.append(el('strong', '', coach.headline || ''));
     box.append(pCoach);
 
     if (coach.explanation) box.append(el('p', 'explain', coach.explanation));
+    box.append(fillDetailMeta(el('div', 'detail-meta'), coach, ply));
+    return;
   }
 
-  if (Array.isArray(coach.motifs) && coach.motifs.length) {
-    const row = el('div', 'motif-row');
-    for (const m of coach.motifs) row.append(el('span', 'motif', m));
-    box.append(row);
+  const mood = coach.mood || 'smug';
+  const sprite = coach.sprite || mood;
+  const head = box.querySelector('.head');
+  const wrap = box.querySelector('.coach-wrap');
+  const bubble = wrap && wrap.querySelector('.coach-bubble');
+  const meta = box.querySelector('.detail-meta');
+
+  // 같은 수에서 엔진 평가·깊이만 갱신되는 경우: DOM(특히 아바타)을 붙였다 떼지 않고 제자리 갱신.
+  if (!navigated && head && wrap && bubble && meta && wrap.contains(detailAvatar.el)) {
+    head.replaceChildren(...detailHead(move, j, evals[ply]).childNodes);
+    detailAvatar.update(mood, { sprite });
+    updateDetailBubble(bubble, coach, persona);
+    fillDetailMeta(meta, coach, ply);
+    return;
   }
 
-  if (coach.bestAlt || coach.refutation) {
-    const row = el('div', 'best-line');
-    if (coach.bestAlt) {
-      const btn = el('button', 'best-move', `최선은 ${coach.bestAlt.san}`);
-      btn.type = 'button';
-      btn.title = '이 수를 대신 둬 보기';
-      btn.addEventListener('click', () => playPvFrom(ply - 1, coach.bestAlt.pv));
-      row.append(btn);
+  lastDetailNavKey = navKey;
+  detailAvatar.update(mood, { sprite });
+
+  const nextHead = detailHead(move, j, evals[ply]);
+  const nextMeta = fillDetailMeta(el('div', 'detail-meta'), coach, ply);
+  const nextBubble = detailBubble(coach, persona, navigated);
+
+  // 이전 수의 코치 아바타가 이미 같은 .coach-wrap 안에 있으면 래퍼를 통째로 다시 만들지 않는다.
+  if (wrap && wrap.parentNode === box && wrap.contains(detailAvatar.el)) {
+    for (const child of [...wrap.children]) {
+      if (child !== detailAvatar.el) child.remove();
     }
-    if (coach.refutation) {
-      const btn = el('button', 'refute-move', `응징 보기: ${coach.refutation.san}`);
-      btn.type = 'button';
-      btn.title = '응징 수순 보기';
-      btn.addEventListener('click', () => playPvFrom(ply, coach.refutation.pv));
-      row.append(btn);
+    wrap.append(nextBubble);
+    for (const child of [...box.children]) {
+      if (child !== wrap) child.remove();
     }
-    box.append(row);
+    box.insertBefore(nextHead, wrap);
+    box.append(nextMeta);
+    return;
   }
 
+  const nextWrap = el('div', 'coach-wrap');
+  nextWrap.append(detailAvatar.el, nextBubble);
+  box.replaceChildren(nextHead, nextWrap, nextMeta);
 }
 
 // 엔진 추천: 지금 포지션에서 가장 좋은 수순 몇 줄. 누르면 그 수순이 기보로 이어진다.

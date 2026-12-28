@@ -30,6 +30,7 @@ export function createTrainer(containerEl, hooks = {}) {
   let feedback = null; // { ok: boolean, text: string }
   let doneAll = false;
   let correct = 0;
+  let lastTrainerKey = '';
   const solvedSet = new Set();
   const doneSet = new Set();
   const trainerAvatar = createAvatarStage({ size: 'trainer' });
@@ -153,6 +154,7 @@ export function createTrainer(containerEl, hooks = {}) {
     correct = 0;
     solvedSet.clear();
     doneSet.clear();
+    lastTrainerKey = '';
     if (items.length) {
       hooks.goToPuzzle?.(items[0].ply, {});
     }
@@ -180,6 +182,7 @@ export function createTrainer(containerEl, hooks = {}) {
     solvedSet.clear();
     doneSet.clear();
     trainerAvatar.reset();
+    lastTrainerKey = '';
     if (containerEl) containerEl.replaceChildren();
   }
 
@@ -446,6 +449,19 @@ export function createTrainer(containerEl, hooks = {}) {
   function render() {
     if (!containerEl) return;
     const doc = containerEl.ownerDocument || globalThis.document;
+    const persona = getPersona();
+    const cur = currentItem();
+    // 같은 상태가 백그라운드 갱신으로 다시 들어오면 DOM과 아바타를 붙였다 떼지 않는다.
+    const renderKey = JSON.stringify([
+      side, idx, doneAll, solved, revealed, hint, correct,
+      feedback && [feedback.ok, feedback.text],
+      items.length,
+      cur && [cur.ply, cur.move && cur.move.san, cur.j && [cur.j.cls, cur.j.secondGap], cur.best],
+      isChesuni(persona) ? persona : '',
+      analysisDone(),
+    ]);
+    if (renderKey === lastTrainerKey) return;
+    lastTrainerKey = renderKey;
     containerEl.replaceChildren();
 
     // 상단: 쪽 필터 + 진행 상황
@@ -493,7 +509,6 @@ export function createTrainer(containerEl, hooks = {}) {
     bar.append(fill);
     containerEl.append(bar);
 
-    const persona = getPersona();
     if (isChesuni(persona)) {
       preloadAvatars();
       if (items.length) {
