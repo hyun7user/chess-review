@@ -266,26 +266,120 @@
   let root = null;
   let frame = null;
   let fab = null;
+  let resizer = null;
+  let sizeTip = null;
+  let dragging = false;
+  let dragPointerId = null;
   let currentGame = null;
   let shownKey = null; // 지금 패널에 떠 있는 게임
   let dismissedKey = null; // 사용자가 닫은 게임(다시 자동으로 열지 않는다)
   let hidden = false; // 닫기를 눌러 숨겨 둔 상태(패널과 분석 결과는 살아 있다)
 
-  // 패널 너비는 두 단계(기본 / 넓게)이고, 고른 값을 기억해 둔다.
+  // 패널 너비: 좁게/보통/넓게/전체 프리셋과 왼쪽 드래그로 정한 임의 너비(custom).
+  const SIZE_KEY = 'chess-review-size';
   const WIDE_KEY = 'chess-review-wide';
-  let wide = false;
-  try {
-    wide = localStorage.getItem(WIDE_KEY) === '1';
-  } catch {
-    // 저장소를 못 쓰면 기본 너비
+  const PANEL_PRESETS = { narrow: 420, medium: 640, wide: 980, full: null };
+  const MIN_PANEL_WIDTH = 340;
+  const PRESET_ORDER = ['narrow', 'medium', 'wide', 'full'];
+
+  function clampPanelWidth(width) {
+    const n = Number(width);
+    if (!Number.isFinite(n)) return PANEL_PRESETS.narrow;
+    return Math.max(MIN_PANEL_WIDTH, Math.min(window.innerWidth, Math.round(n)));
   }
+
+  function readStoredPanelSize() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        if (Object.prototype.hasOwnProperty.call(PANEL_PRESETS, saved.preset)) {
+          return { preset: saved.preset, width: null };
+        }
+        if (saved.preset === 'custom' && typeof saved.width === 'number' && Number.isFinite(saved.width)) {
+          return { preset: 'custom', width: clampPanelWidth(saved.width) };
+        }
+      }
+    } catch {
+      // 잘못된 저장값은 아래 기본값으로 넘어간다
+    }
+    try {
+      if (localStorage.getItem(WIDE_KEY) === '1') {
+        localStorage.setItem(SIZE_KEY, JSON.stringify({ preset: 'wide', width: null }));
+        return { preset: 'wide', width: null };
+      }
+    } catch {
+      // 저장소를 못 쓰면 기본 너비
+    }
+    return { preset: 'narrow', width: null };
+  }
+
+  let panelSize = readStoredPanelSize();
+
+  function isWide() {
+    return panelSize.preset === 'wide' || panelSize.preset === 'full' || (Number(panelSize.width) >= 800);
+  }
+
+  function getPublicPanelSize() {
+    return { preset: panelSize.preset, width: panelSize.preset === 'custom' ? panelSize.width : null };
+  }
+
+  function applyPanelSize() {
+    if (!root) return;
+    const preset = panelSize.preset;
+    root.classList.toggle('size-narrow', preset === 'narrow');
+    root.classList.toggle('size-medium', preset === 'medium');
+    root.classList.toggle('size-wide', preset === 'wide');
+    root.classList.toggle('size-full', preset === 'full');
+    root.classList.toggle('size-custom', preset === 'custom');
+    root.classList.toggle('wide', isWide());
+    if (preset === 'custom') {
+      const clamped = clampPanelWidth(panelSize.width);
+      panelSize.width = clamped;
+      root.style.setProperty('--cr-panel-width', clamped + 'px');
+    } else {
+      root.style.removeProperty('--cr-panel-width');
+    }
+  }
+
+  function savePanelSize() {
+    try {
+      localStorage.setItem(SIZE_KEY, JSON.stringify({ preset: panelSize.preset, width: panelSize.preset === 'custom' ? panelSize.width : null }));
+      localStorage.setItem(WIDE_KEY, isWide() ? '1' : '0');
+    } catch {
+      // 저장소를 못 쓰면 이번 화면에서만 기억한다
+    }
+  }
+
+  function notifyPanelSize() {
+    const target = frame?.contentWindow;
+    if (!target) return;
+    target.postMessage({
+      source: 'chess-review-host',
+      type: 'panel-size',
+      panelSize: getPublicPanelSize(),
+      wide: isWide(),
+    }, '*');
+  }
+
+  function stopDrag() {
+    dragging = false;
+    dragPointerId = null;
+    root?.classList.remove('resizing');
+    const html = document.documentElement;
+    if (html) {
+      html.style.userSelect = '';
+      html.style.cursor = '';
+    }
+  }
+
   const sound = globalThis.chessReviewSound;
   // 패널이 떠 있는 동안 이 페이지에서 누른 것도 소리 허용으로 쓴다(방향키로 넘길 때 소리를 여기서 낸다).
   if (sound) sound.watch(window, () => !!frame && !hidden);
 
   function removePanel() {
+    stopDrag();
     root?.remove();
-    root = frame = null;
+    root = frame = resizer = sizeTip = null;
     shownKey = null;
     hidden = false;
   }
@@ -319,12 +413,109 @@
 
     root = document.createElement('div');
     root.id = 'chess-review-root';
-    root.classList.toggle('wide', wide);
+
+    resizer = document.createElement('div');
+    resizer.id = 'chess-review-resizer';
+    resizer.setAttribute('role', 'separator');
+    resizer.setAttribute('aria-orientation', 'vertical');
+    resizer.setAttribute('aria-label', '패널 너비 조절 (드래그 또는 좌우 화살표, 더블클릭으로 단계 전환)');
+    resizer.tabIndex = 0;
+
+    sizeTip = document.createElement('div');
+    sizeTip.id = 'chess-review-size-tip';
+    sizeTip.setAttribute('aria-hidden', 'true');
+
+    const currentWidth = () => {
+      if (panelSize.preset === 'custom') return clampPanelWidth(panelSize.width);
+      if (panelSize.preset === 'full') return window.innerWidth;
+      return clampPanelWidth(PANEL_PRESETS[panelSize.preset] ?? PANEL_PRESETS.narrow);
+    };
+
+    const showSizeTip = () => {
+      if (!sizeTip) return;
+      if (panelSize.preset === 'full') sizeTip.textContent = '전체';
+      else if (panelSize.preset === 'custom') sizeTip.textContent = Math.round(panelSize.width) + 'px';
+      else sizeTip.textContent = currentWidth() + 'px';
+    };
+
+    resizer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType !== 'touch') return;
+      dragging = true;
+      dragPointerId = e.pointerId ?? null;
+      resizer.setPointerCapture?.(e.pointerId);
+      root.classList.add('resizing');
+      document.documentElement.style.userSelect = 'none';
+      document.documentElement.style.cursor = 'ew-resize';
+      showSizeTip();
+      e.preventDefault?.();
+    });
+
+    resizer.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      if (dragPointerId !== null && e.pointerId !== undefined && e.pointerId !== dragPointerId) return;
+      const raw = Math.round(window.innerWidth - e.clientX);
+      if (window.innerWidth - raw <= 16) {
+        panelSize = { preset: 'full', width: null };
+        if (sizeTip) sizeTip.textContent = '전체';
+      } else {
+        const clamped = clampPanelWidth(raw);
+        panelSize = { preset: 'custom', width: clamped };
+        if (sizeTip) sizeTip.textContent = clamped + 'px';
+      }
+      applyPanelSize();
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      if (dragPointerId !== null && e?.pointerId !== undefined && e.pointerId !== dragPointerId) return;
+      stopDrag();
+      savePanelSize();
+      notifyPanelSize();
+    };
+    resizer.addEventListener('pointerup', endDrag);
+    resizer.addEventListener('pointercancel', endDrag);
+
+    resizer.addEventListener('dblclick', () => {
+      let next;
+      if (panelSize.preset === 'custom') {
+        const width = Number(panelSize.width) || 0;
+        next = width < 530 ? 'medium' : width < 810 ? 'wide' : width < 1120 ? 'full' : 'narrow';
+      } else {
+        const i = PRESET_ORDER.indexOf(panelSize.preset);
+        next = PRESET_ORDER[(i + 1) % PRESET_ORDER.length];
+      }
+      panelSize = { preset: next, width: null };
+      applyPanelSize();
+      savePanelSize();
+      notifyPanelSize();
+    });
+
+    resizer.addEventListener('keydown', (e) => {
+      const key = e.key;
+      if (key === 'ArrowLeft') {
+        panelSize = { preset: 'custom', width: clampPanelWidth(currentWidth() + 32) };
+      } else if (key === 'ArrowRight') {
+        panelSize = { preset: 'custom', width: clampPanelWidth(currentWidth() - 32) };
+      } else if (key === 'Home') {
+        panelSize = { preset: 'full', width: null };
+      } else if (key === 'End') {
+        panelSize = { preset: 'narrow', width: null };
+      } else {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      applyPanelSize();
+      savePanelSize();
+      notifyPanelSize();
+    });
+
     frame = document.createElement('iframe');
     frame.title = '체스 복기';
     frame.allow = 'autoplay';
     frame.src = api.runtime.getURL('panel/index.html?embed=1');
-    root.append(frame);
+    root.append(resizer, sizeTip, frame);
+    applyPanelSize();
     document.documentElement.append(root);
   }
 
@@ -354,8 +545,9 @@
       // 받는 창을 직접 지정해서 보내고, 내용도 끝난 게임의 수 목록뿐이라 대상 origin은 열어 둔다.
       const target = frame;
       const game = currentGame;
+      const sizeFields = () => ({ wide: isWide(), panelSize: getPublicPanelSize() });
       if (!game) {
-        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'manual', wide }, '*');
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'manual', ...sizeFields() }, '*');
         return;
       }
       if (game.pending) return; // 기록을 받아 오는 중. 패널이 곧 다시 물어본다.
@@ -365,7 +557,7 @@
         return;
       }
       if (game.uci || game.recordTried) {
-        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, ...sizeFields() }, '*');
         return;
       }
       // 주소에 번호가 없으면 페이지 안의 링크에서 찾되, 그때는 화면의 수 개수와 맞는 기록만 믿는다.
@@ -380,7 +572,7 @@
           removePanel();
           return;
         }
-        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, wide }, '*');
+        target.contentWindow.postMessage({ source: 'chess-review-host', type: 'game', game, ...sizeFields() }, '*');
       };
       if (!ref) return send();
       // 게임이 끝난 직후에는 사이트 기록이 아직 "진행 중"으로 나올 때가 있다.
@@ -413,13 +605,19 @@
     } else if (msg.type === 'close') {
       closePanel();
     } else if (msg.type === 'resize') {
-      wide = !!msg.wide;
-      root.classList.toggle('wide', wide);
-      try {
-        localStorage.setItem(WIDE_KEY, wide ? '1' : '0');
-      } catch {
-        // 무시
+      if (Object.prototype.hasOwnProperty.call(PANEL_PRESETS, msg.preset)) {
+        panelSize = { preset: msg.preset, width: null };
+      } else if (msg.preset === 'custom' && typeof msg.width === 'number' && Number.isFinite(msg.width)) {
+        panelSize = { preset: 'custom', width: clampPanelWidth(msg.width) };
+      } else if (msg.preset == null && typeof msg.wide === 'boolean') {
+        // 구버전 패널과의 호환: wide=true/false 만 보내는 경우
+        panelSize = { preset: msg.wide ? 'wide' : 'narrow', width: null };
+      } else {
+        return;
       }
+      applyPanelSize();
+      savePanelSize();
+      notifyPanelSize();
     } else if (msg.type === 'sound') {
       // 방향키를 이 페이지에서 눌렀을 때는 패널 쪽에서 소리를 낼 수 없어서 여기서 낸다.
       if (sound && !sound.play(msg.capture)) {
@@ -440,8 +638,9 @@
     (e) => {
       if (!frame || hidden || !currentGame || !NAV_KEYS.includes(e.key)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (resizer && e.target === resizer) return;
       const t = e.target;
-      if (t instanceof Element && (t.closest('input, textarea, select') || t.isContentEditable)) return;
+      if (t instanceof Element && (t.closest('input, textarea, select, #chess-review-resizer') || t.isContentEditable)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (sound) sound.unlock();

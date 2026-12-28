@@ -1,17 +1,50 @@
 #chess-review-root {
+  --cr-panel-width: 420px;
+  box-sizing: border-box;
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(420px, 100vw);
+  width: min(var(--cr-panel-width, 420px), 100vw);
   z-index: 2147483000;
   background: #171614;
   border-left: 1px solid #34322d;
   box-shadow: -10px 0 32px rgba(0, 0, 0, 0.45);
+  transition: width 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+#chess-review-root.size-narrow {
+  --cr-panel-width: 420px;
+}
+
+#chess-review-root.size-medium {
+  --cr-panel-width: 640px;
+}
+
+#chess-review-root.size-wide,
 #chess-review-root.wide {
-  width: min(1020px, 100vw);
+  --cr-panel-width: 980px;
+}
+
+#chess-review-root.size-full {
+  --cr-panel-width: 100vw;
+}
+
+/* .size-custom 은 인라인 --cr-panel-width: <N>px 값을 쓴다. */
+
+#chess-review-root.resizing {
+  transition: none;
+  border-left-color: #81b64c;
+}
+
+#chess-review-root.resizing iframe {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #chess-review-root {
+    transition: none;
+  }
 }
 
 #chess-review-root iframe {
@@ -19,6 +52,88 @@
   height: 100%;
   border: 0;
   display: block;
+}
+
+/* 왼쪽 테두리를 잡고 드래그해 패널 너비를 자유롭게 조절한다. */
+#chess-review-resizer {
+  position: absolute;
+  top: 0;
+  left: -6px;
+  bottom: 0;
+  width: 12px;
+  cursor: ew-resize;
+  z-index: 5;
+  touch-action: none;
+  outline: none;
+}
+
+#chess-review-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background 0.15s ease;
+}
+
+#chess-review-resizer::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  z-index: 1;
+  transition: background 0.15s ease, height 0.15s ease, box-shadow 0.15s ease;
+}
+
+#chess-review-root.size-full #chess-review-resizer {
+  left: 0;
+  width: 10px;
+}
+
+#chess-review-resizer:hover::before,
+#chess-review-resizer:focus-visible::before,
+#chess-review-root.resizing #chess-review-resizer::before {
+  background: #81b64c;
+  height: 60px;
+  box-shadow: 0 0 0 1px rgba(129, 182, 76, 0.35), 0 0 12px rgba(129, 182, 76, 0.55);
+}
+
+#chess-review-resizer:hover::after,
+#chess-review-resizer:focus-visible::after,
+#chess-review-root.resizing #chess-review-resizer::after {
+  background: rgba(129, 182, 76, 0.85);
+}
+
+/* 드래그 중 현재 너비를 패널 안쪽에 띄워 보여 준다. */
+#chess-review-size-tip {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  transform: translateY(-50%);
+  z-index: 6;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  background: rgba(20, 19, 17, 0.92);
+  color: #f4f2ea;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 4px 9px;
+  font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.12s ease;
+}
+
+#chess-review-root.resizing #chess-review-size-tip {
+  opacity: 1;
 }
 
 /* 닫아 둔 패널을 다시 여는 버튼. 오른쪽 가장자리 위쪽에 세로 탭으로 붙여 chess.com 버튼을 가리지 않게 한다. */
@@ -46,50 +161,25 @@
 
 @media (max-width: 1100px) and (min-width: 761px) {
   #chess-review-root {
-    width: min(400px, 46vw);
-  }
-  #chess-review-root.wide {
-    width: min(820px, 92vw);
+    width: min(var(--cr-panel-width, 420px), 100vw);
   }
 }
 
 @media (max-width: 760px) {
   #chess-review-root,
+  #chess-review-root.size-narrow,
+  #chess-review-root.size-medium,
+  #chess-review-root.size-wide,
+  #chess-review-root.size-full,
+  #chess-review-root.size-custom,
   #chess-review-root.wide {
-    width: 100vw;
+    width: 100vw !important;
     height: 100dvh;
     border-left: 0;
   }
-  #chess-review-fab {
-    top: auto;
-    bottom: max(20px, env(safe-area-inset-bottom));
-    right: 12px;
-    writing-mode: horizontal-tb;
-    letter-spacing: 0;
-    padding: 10px 16px;
-    border-radius: 999px;
-  }
-  #chess-review-fab:hover {
-    padding-right: 16px;
-  }
-}
-
-@media (max-width: 1100px) and (min-width: 761px) {
-  #chess-review-root {
-    width: min(400px, 46vw);
-  }
-  #chess-review-root.wide {
-    width: min(820px, 92vw);
-  }
-}
-
-@media (max-width: 760px) {
-  #chess-review-root,
-  #chess-review-root.wide {
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
-    border-left: 0;
+  #chess-review-resizer,
+  #chess-review-size-tip {
+    display: none;
   }
   #chess-review-fab {
     top: auto;

@@ -2241,12 +2241,34 @@ if (embedded) {
   document.body.classList.add('embed');
   $('closeBtn').hidden = false;
   $('sizeBtn').hidden = false;
+  $('panelSizeRow').hidden = false;
   let gotGame = false;
   let hostFailed = false; // 페이지가 준 기보를 읽지 못했다
-  let wide = false;
-  const renderSize = () => {
-    $('sizeBtn').textContent = wide ? '좁게' : '넓게';
+  const PANEL_SIZE_ORDER = ['narrow', 'medium', 'wide', 'full'];
+  const PANEL_SIZE_LABELS = { narrow: '좁게', medium: '보통', wide: '넓게', full: '전체' };
+  let panelSize = { preset: 'narrow', width: null };
+  const parsePanelSize = (value) => {
+    if (!value || typeof value !== 'object') return null;
+    if (PANEL_SIZE_ORDER.includes(value.preset)) return { preset: value.preset, width: null };
+    if (value.preset === 'custom' && typeof value.width === 'number' && Number.isFinite(value.width)) {
+      return { preset: 'custom', width: Math.round(value.width) };
+    }
+    return null;
   };
+  const renderSize = () => {
+    const preset = panelSize.preset;
+    const width = Number.isFinite(Number(panelSize.width)) ? Math.round(Number(panelSize.width)) : 0;
+    $('sizeBtn').textContent = preset === 'custom'
+      ? `크기: ${width}px`
+      : `크기: ${PANEL_SIZE_LABELS[preset] || PANEL_SIZE_LABELS.narrow}`;
+    document.querySelectorAll('#panelSizeGroup .seg-opt').forEach((btn) => {
+      btn.classList.toggle('active', preset === btn.dataset.panelSize);
+    });
+    $('panelSizeHint').textContent = preset === 'custom'
+      ? `직접 조절 (${width}px)`
+      : '테두리 드래그 가능';
+  };
+  renderSize();
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !HOST_ORIGINS.includes(e.origin)) return;
     const msg = e.data;
@@ -2256,6 +2278,14 @@ if (embedded) {
       handleKey(msg.key);
       return;
     }
+    if (msg.type === 'panel-size') {
+      const next = parsePanelSize(msg.panelSize);
+      if (next) {
+        panelSize = next;
+        renderSize();
+      }
+      return;
+    }
     // 화면에서 읽은 수로는 기보를 못 만들었는데 사이트 기록이 뒤늦게 온 경우: 그 기록으로 다시 시작한다.
     // (그 사이 직접 붙여넣어 복기를 시작했다면 건드리지 않는다.)
     const retry = hostFailed && msg.type === 'game' && Array.isArray(msg.game.uci) && $('review').hidden;
@@ -2263,7 +2293,7 @@ if (embedded) {
     if (msg.type === 'game' || msg.type === 'manual') {
       gotGame = true;
       hostFailed = false;
-      wide = !!msg.wide;
+      panelSize = parsePanelSize(msg.panelSize) || { preset: msg.wide ? 'wide' : 'narrow', width: null };
       renderSize();
       if (msg.type === 'game') {
         startReview(msg.game).then((ok) => {
@@ -2273,9 +2303,26 @@ if (embedded) {
     }
   });
   $('sizeBtn').addEventListener('click', () => {
-    wide = !wide;
+    let preset;
+    if (panelSize.preset === 'custom') {
+      const width = Number(panelSize.width) || 0;
+      preset = width < 530 ? 'medium' : width < 810 ? 'wide' : width < 1120 ? 'full' : 'narrow';
+    } else {
+      const i = PANEL_SIZE_ORDER.indexOf(panelSize.preset);
+      preset = PANEL_SIZE_ORDER[(i + 1) % PANEL_SIZE_ORDER.length];
+    }
+    panelSize = { preset, width: null };
     renderSize();
-    toHost({ type: 'resize', wide });
+    toHost({ type: 'resize', preset, wide: preset === 'wide' || preset === 'full' });
+  });
+  document.querySelectorAll('#panelSizeGroup .seg-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.panelSize;
+      if (!PANEL_SIZE_ORDER.includes(preset)) return;
+      panelSize = { preset, width: null };
+      renderSize();
+      toHost({ type: 'resize', preset, wide: preset === 'wide' || preset === 'full' });
+    });
   });
   // 닫기는 패널을 숨길 뿐이다. 분석 결과와 보던 자리를 그대로 두었다가 다시 열면 이어서 보여 준다.
   // 부모가 아직 듣고 있지 않을 수 있으니 기보를 받을 때까지 "준비됨"을 몇 번 되풀이한다.

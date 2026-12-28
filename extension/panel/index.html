@@ -13,7 +13,7 @@
     <div class="top-actions">
       <button id="settingsBtn" class="ghost" type="button" aria-label="설정" title="설정">⚙ 설정</button>
       <button id="helpBtn" class="ghost" type="button" aria-label="단축키" title="단축키 (?)">?</button>
-      <button id="sizeBtn" class="ghost" type="button" hidden aria-label="패널 너비 바꾸기">넓게</button>
+      <button id="sizeBtn" class="ghost" type="button" hidden aria-label="패널 크기 바꾸기" title="패널 크기 바꾸기 (왼쪽 테두리 드래그로 자유 조절)">크기: 좁게</button>
       <button id="newGameBtn" class="ghost" type="button" hidden>다른 기보</button>
       <button id="closeBtn" class="ghost" type="button" hidden aria-label="패널 닫기">닫기</button>
     </div>
@@ -45,6 +45,15 @@
           <button type="button" class="seg-opt active" data-persona="default">기본</button>
           <button type="button" class="seg-opt" data-persona="chesuni-mild">체순이 순한</button>
           <button type="button" class="seg-opt" data-persona="chesuni-spicy">체순이 매운</button>
+        </div>
+      </div>
+      <div id="panelSizeRow" class="set-group" hidden>
+        <div class="set-label">패널 크기 <span id="panelSizeHint" class="set-sub">테두리 드래그 가능</span></div>
+        <div id="panelSizeGroup" class="seg-group">
+          <button type="button" class="seg-opt" data-panel-size="narrow">좁게</button>
+          <button type="button" class="seg-opt" data-panel-size="medium">보통</button>
+          <button type="button" class="seg-opt" data-panel-size="wide">넓게</button>
+          <button type="button" class="seg-opt" data-panel-size="full">전체</button>
         </div>
       </div>
       <div class="set-group">

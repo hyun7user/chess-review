@@ -987,3 +987,366 @@ test('M-08 오답 뒤 힌트 요청 시 코치가 book 상태가 되고 정답 �
     }
   });
 });
+
+// ---------- 호스트 패널 크기 조절(content.js) ----------
+
+function createContentEnv({ wide = null } = {}) {
+  const store = memoryStore();
+  if (wide !== null) store.setItem('chess-review-wide', wide);
+
+  const makeElement = (tag) => {
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = {};
+    const style = {
+      props: new Map(),
+      userSelect: '',
+      cursor: '',
+      setProperty(name, value) { this.props.set(name, String(value)); },
+      removeProperty(name) { this.props.delete(name); },
+      getPropertyValue(name) { return this.props.get(name) || ''; },
+    };
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      dataset: {},
+      childNodes: [],
+      parentNode: null,
+      style,
+      textContent: '',
+      tabIndex: -1,
+      capturedPointer: null,
+      eventListeners: listeners,
+      get className() { return [...classes].join(' '); },
+      set className(value) {
+        classes.clear();
+        for (const name of String(value).split(/\s+/).filter(Boolean)) classes.add(name);
+      },
+      classList: {
+        add: (...names) => names.forEach(name => classes.add(name)),
+        remove: (...names) => names.forEach(name => classes.delete(name)),
+        contains: name => classes.has(name),
+        toggle: (name, force) => {
+          const on = force === undefined ? !classes.has(name) : !!force;
+          if (on) classes.add(name);
+          else classes.delete(name);
+          return on;
+        },
+        [Symbol.iterator]: () => classes[Symbol.iterator](),
+      },
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+      hasAttribute(name) { return attrs.has(name); },
+      removeAttribute(name) { attrs.delete(name); },
+      append(...nodes) {
+        for (const node of nodes) {
+          node.parentNode = this;
+          this.childNodes.push(node);
+        }
+      },
+      remove() {
+        if (this.parentNode) {
+          const i = this.parentNode.childNodes.indexOf(this);
+          if (i >= 0) this.parentNode.childNodes.splice(i, 1);
+          this.parentNode = null;
+        }
+      },
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      dispatch(type, event = {}) {
+        for (const fn of listeners[type] || []) fn(event);
+      },
+      setPointerCapture(pointerId) { this.capturedPointer = pointerId; },
+      releasePointerCapture() { this.capturedPointer = null; },
+    };
+    if (tags(tag) === 'IFRAME') {
+      el.contentWindow = {
+        messages: [],
+        postMessage(msg, origin) { this.messages.push({ msg, origin }); },
+      };
+    }
+    return el;
+  };
+
+  const plyNode = { querySelector: () => null, childNodes: [{ nodeType: 3, textContent: 'e4' }] };
+  let result = '1-0';
+  const document = {
+    documentElement: makeElement('html'),
+    createElement: makeElement,
+    querySelectorAll(selector) {
+      if (selector.includes('main-line-ply')) return [plyNode];
+      return [];
+    },
+    querySelector(selector) {
+      if (selector.includes('game-result')) return result ? { textContent: result } : null;
+      return null;
+    },
+  };
+  document.documentElement.ownerDocument = document;
+
+  const win = {
+    innerWidth: 1000,
+    listeners: {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+  };
+  let toggle = null;
+  const env = {
+    window: win,
+    document,
+    localStorage: store,
+    location: { pathname: '/game/analysis' },
+    Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 },
+    chrome: {
+      runtime: {
+        onMessage: { addListener(fn) { toggle = fn; } },
+        getURL: path => 'chrome-extension://test/' + path,
+      },
+    },
+    MutationObserver: class { observe() {} },
+    fetch: async () => new Response('', { status: 404 }),
+    setTimeout() { return 1; },
+    clearTimeout() {},
+  };
+  vm.runInNewContext(readFileSync(new URL('../extension/content.js', import.meta.url), 'utf8'), env);
+
+  const byId = (rootNode, id) => {
+    if (rootNode.id === id) return rootNode;
+    for (const child of rootNode.childNodes || []) {
+      const hit = byId(child, id);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return {
+    store,
+    win,
+    doc: document,
+    toggle() { toggle({ type: 'toggle-panel' }); },
+    setResult(value) { result = value; },
+    panel() {
+      return document.documentElement.childNodes.find(node => node.id === 'chess-review-root') || null;
+    },
+    byId(id) {
+      const rootNode = this.panel();
+      return rootNode ? byId(rootNode, id) : null;
+    },
+    frame() {
+      const rootNode = this.panel();
+      return rootNode ? rootNode.childNodes.find(node => node.tagName === 'IFRAME') || null : null;
+    },
+    sendFromPanel(data) {
+      const frame = this.frame();
+      for (const fn of win.listeners.message || []) {
+        fn({ source: frame.contentWindow, data: { source: 'chess-review-panel', ...data } });
+      }
+    },
+  };
+}
+
+function tags(tag) {
+  return String(tag).toUpperCase();
+}
+
+// vm 컨텍스트에서 넘어온 객체는 프로토타입이 달라 deepStrictEqual 이 실패하므로 일반 객체로 바꾼다.
+const plain = value => JSON.parse(JSON.stringify(value));
+
+test('패널 크기: 구 wide 저장값 마이그레이션과 4단계 resize 메시지 반영·저장', () => {
+  const env = createContentEnv({ wide: '1' });
+  env.toggle();
+  const root = env.panel();
+  assert.ok(root);
+  assert.equal(root.classList.contains('size-wide'), true);
+  assert.equal(root.classList.contains('wide'), true);
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '');
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'wide', width: null });
+
+  const frame = env.frame();
+  const cases = [
+    ['narrow', 'size-narrow', '0'],
+    ['medium', 'size-medium', '0'],
+    ['wide', 'size-wide', '1'],
+    ['full', 'size-full', '1'],
+  ];
+  for (const [preset, cls, wideFlag] of cases) {
+    env.sendFromPanel({ type: 'resize', preset });
+    for (const other of ['size-narrow', 'size-medium', 'size-wide', 'size-full', 'size-custom']) {
+      assert.equal(root.classList.contains(other), other === cls, `${preset} ${other}`);
+    }
+    assert.equal(root.classList.contains('wide'), wideFlag === '1');
+    assert.equal(root.style.getPropertyValue('--cr-panel-width'), '');
+    assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset, width: null });
+    assert.equal(env.store.getItem('chess-review-wide'), wideFlag);
+    const last = frame.contentWindow.messages.at(-1).msg;
+    assert.equal(last.type, 'panel-size');
+    assert.deepEqual(plain(last.panelSize), { preset, width: null });
+    assert.equal(last.wide, wideFlag === '1');
+  }
+
+  // 구버전 wide-only 메시지도 계속 반영한다
+  env.sendFromPanel({ type: 'resize', wide: false });
+  assert.equal(root.classList.contains('size-narrow'), true);
+  assert.equal(env.store.getItem('chess-review-wide'), '0');
+
+  // custom 너비는 유효 범위로 클램핑해 적용·저장한다
+  env.sendFromPanel({ type: 'resize', preset: 'custom', width: 700 });
+  assert.equal(root.classList.contains('size-custom'), true);
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '700px');
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'custom', width: 700 });
+  env.sendFromPanel({ type: 'resize', preset: 'custom', width: 100 });
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '340px');
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'custom', width: 340 });
+
+  // 알 수 없는 프리셋은 무시한다
+  env.sendFromPanel({ type: 'resize', preset: 'bogus', width: 500 });
+  assert.equal(root.classList.contains('size-custom'), true);
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '340px');
+});
+
+test('패널 크기: 리사이저 포인터 드래그 클램핑·전체 스냅·저장·panel-size 통지', () => {
+  const env = createContentEnv();
+  env.toggle();
+  const root = env.panel();
+  const resizer = env.byId('chess-review-resizer');
+  const tip = env.byId('chess-review-size-tip');
+  const frame = env.frame();
+  const html = env.doc.documentElement;
+  assert.ok(resizer);
+  assert.ok(tip);
+
+  resizer.dispatch('pointerdown', { button: 0, pointerId: 1, clientX: 500, preventDefault() {} });
+  assert.equal(root.classList.contains('resizing'), true);
+  assert.equal(html.style.userSelect, 'none');
+  assert.equal(html.style.cursor, 'ew-resize');
+  assert.equal(resizer.capturedPointer, 1);
+
+  resizer.dispatch('pointermove', { pointerId: 1, clientX: 500 }); // 500px
+  assert.equal(root.classList.contains('size-custom'), true);
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '500px');
+  assert.equal(tip.textContent, '500px');
+
+  resizer.dispatch('pointermove', { pointerId: 1, clientX: 950 }); // 50px → 최소 340px
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '340px');
+  assert.equal(tip.textContent, '340px');
+
+  resizer.dispatch('pointermove', { pointerId: 1, clientX: 400 }); // 600px
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '600px');
+
+  resizer.dispatch('pointermove', { pointerId: 1, clientX: 10 }); // 왼쪽 16px 이내 → 전체
+  assert.equal(root.classList.contains('size-full'), true);
+  assert.equal(root.classList.contains('size-custom'), false);
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '');
+  assert.equal(tip.textContent, '전체');
+
+  resizer.dispatch('pointerup', { pointerId: 1 });
+  assert.equal(root.classList.contains('resizing'), false);
+  assert.equal(html.style.userSelect, '');
+  assert.equal(html.style.cursor, '');
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'full', width: null });
+  assert.equal(env.store.getItem('chess-review-wide'), '1');
+  assert.deepEqual(plain(frame.contentWindow.messages.at(-1).msg), {
+    source: 'chess-review-host',
+    type: 'panel-size',
+    panelSize: { preset: 'full', width: null },
+    wide: true,
+  });
+
+  // 두 번째 드래그: custom 600px 저장, wide 플래그는 0
+  resizer.dispatch('pointerdown', { button: 0, pointerId: 2, clientX: 500, preventDefault() {} });
+  resizer.dispatch('pointermove', { pointerId: 2, clientX: 400 });
+  resizer.dispatch('pointerup', { pointerId: 2 });
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'custom', width: 600 });
+  assert.equal(env.store.getItem('chess-review-wide'), '0');
+  const last = frame.contentWindow.messages.at(-1).msg;
+  assert.equal(last.type, 'panel-size');
+  assert.deepEqual(plain(last.panelSize), { preset: 'custom', width: 600 });
+  assert.equal(last.wide, false);
+});
+
+test('패널 크기: 리사이저 더블클릭 순환과 드래그 중 패널 제거 시 스타일 복원', () => {
+  const env = createContentEnv();
+  env.toggle();
+  const root = env.panel();
+  const resizer = env.byId('chess-review-resizer');
+  const html = env.doc.documentElement;
+
+  for (const preset of ['medium', 'wide', 'full', 'narrow']) {
+    resizer.dispatch('dblclick', {});
+    assert.equal(root.classList.contains('size-' + preset), true, preset);
+    assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset, width: null });
+    assert.equal(env.store.getItem('chess-review-wide'), preset === 'wide' || preset === 'full' ? '1' : '0');
+  }
+
+  resizer.dispatch('pointerdown', { button: 0, pointerId: 3, clientX: 700, preventDefault() {} });
+  resizer.dispatch('pointermove', { pointerId: 3, clientX: 400 });
+  assert.equal(root.classList.contains('resizing'), true);
+  assert.equal(html.style.userSelect, 'none');
+  assert.equal(html.style.cursor, 'ew-resize');
+
+  env.setResult(null); // 진행 중 대국 화면처럼 바뀌면 check()가 패널을 내린다
+  env.toggle();
+  assert.equal(env.panel(), null);
+  assert.equal(html.style.userSelect, '');
+  assert.equal(html.style.cursor, '');
+  assert.equal(root.classList.contains('resizing'), false);
+
+  // 제거 뒤 옛 핸들로 들어오는 포인터 이벤트는 상태를 바꾸지 않는다
+  resizer.dispatch('pointermove', { pointerId: 3, clientX: 250 });
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'narrow', width: null });
+});
+
+test('패널 크기: 리사이저 키보드 조절(좌우 32px, Home/End)과 페이지 방향키 충돌 방지', () => {
+  const env = createContentEnv();
+  env.toggle();
+  const root = env.panel();
+  const resizer = env.byId('chess-review-resizer');
+  const frame = env.frame();
+  const press = (key) => {
+    const event = {
+      key,
+      target: resizer,
+      prevented: false,
+      stopped: false,
+      preventDefault() { event.prevented = true; },
+      stopPropagation() { event.stopped = true; },
+    };
+    resizer.dispatch('keydown', event);
+    return event;
+  };
+
+  const first = press('ArrowLeft'); // 420 + 32 = 452
+  assert.equal(first.prevented, true);
+  assert.equal(first.stopped, true);
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'custom', width: 452 });
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '452px');
+
+  press('ArrowRight'); // 420
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '420px');
+  press('ArrowRight'); // 388
+  press('ArrowRight'); // 356
+  press('ArrowRight'); // 340
+  press('ArrowRight'); // 340 (최소값 유지)
+  assert.equal(root.style.getPropertyValue('--cr-panel-width'), '340px');
+
+  press('Home');
+  assert.equal(root.classList.contains('size-full'), true);
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'full', width: null });
+
+  press('End');
+  assert.equal(root.classList.contains('size-narrow'), true);
+  assert.deepEqual(JSON.parse(env.store.getItem('chess-review-size')), { preset: 'narrow', width: null });
+
+  // 호스트 페이지의 전역 방향키 핸들러가 리사이저 키를 가로채 패널로 보내지 않는다
+  let prevented = 0;
+  for (const fn of env.win.listeners.keydown || []) {
+    fn({
+      key: 'ArrowLeft',
+      target: resizer,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      preventDefault() { prevented++; },
+      stopImmediatePropagation() {},
+    });
+  }
+  assert.equal(prevented, 0);
+  assert.equal(frame.contentWindow.messages.some(entry => entry.msg.type === 'key'), false);
+});
