@@ -161,10 +161,10 @@ test('Nf6 직전 최선과 직후 응징을 구분하고 판정과 정확도를 
   assert.deepEqual(searchPosition(game, 6).moves, ['f1c4', 'b8c6', 'd1h5', 'g8f6']);
 });
 
-test('체순이 해설: 순한맛·매운맛 문구, 표정, 보이스 클립과 분석 사실 유지', () => {
+test('체순이 해설: 순한맛·매운맛 문구, 표정과 분석 사실 유지', () => {
   const validMoods = new Set(['brilliant', 'happy', 'book', 'smug', 'sweat', 'panic']);
 
-  // 런던 시스템 정석 이론수 → 오프닝 이스터에그 보이스
+  // 런던 시스템 정석 이론수 → 오프닝 이스터에그
   const LondonGame = buildGame({ pgn: '1. d4 d5 2. Bf4 Nf6 3. e3 e6 1-0' });
   const LondonEvals = LondonGame.positions.map(() => ({ cp: 25, pv: [], depth: 12, mate: null }));
   const LondonJudged = LondonGame.moves.map(() => ({ cls: 'good', drop: 0, before: 50, after: 50 }));
@@ -173,14 +173,12 @@ test('체순이 해설: 순한맛·매운맛 문구, 표정, 보이스 클립과
   const mildBook = explainMove(LondonGame, 1, LondonEvals, LondonJudged, london, { persona: 'chesuni-mild' });
   const spicyBook = explainMove(LondonGame, 1, LondonEvals, LondonJudged, london, { persona: 'chesuni-spicy' });
   assert.notEqual(mildBook.headline, spicyBook.headline);
-  assert.equal(mildBook.voiceId, 'mild/opening_london');
-  assert.equal(spicyBook.voiceId, 'spicy/opening_london');
   assert.equal(mildBook.mood, 'book');
   assert.equal(spicyBook.mood, 'book');
   assert.match(mildBook.headline, /런던/);
   assert.match(spicyBook.headline, /런던/);
 
-  // 룩 희생 브릴리언트 → brilliant_rook 보이스
+  // 룩 희생 브릴리언트 → 표정 brilliant
   const sacGame = buildGame({ pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 1-0' });
   const sacEvals = sacGame.positions.map(() => ({ cp: 20, pv: [], depth: 12, mate: null }));
   const sacJudged = sacGame.moves.map(() => ({ cls: 'good', drop: 0, before: 50, after: 50 }));
@@ -196,8 +194,6 @@ test('체순이 해설: 순한맛·매운맛 문구, 표정, 보이스 클립과
   const mildSac = explainMove(sacGame, sacPly, sacEvals, sacJudged, null, { persona: 'chesuni-mild' });
   const spicySac = explainMove(sacGame, sacPly, sacEvals, sacJudged, null, { persona: 'chesuni-spicy' });
   assert.notEqual(mildSac.headline, spicySac.headline);
-  assert.equal(mildSac.voiceId, 'mild/brilliant_rook');
-  assert.equal(spicySac.voiceId, 'spicy/brilliant_rook');
   assert.equal(mildSac.mood, 'brilliant');
   assert.equal(spicySac.mood, 'brilliant');
   assert.ok(validMoods.has(mildSac.mood) && validMoods.has(spicySac.mood));
@@ -214,16 +210,13 @@ test('체순이 해설: 순한맛·매운맛 문구, 표정, 보이스 클립과
   assert.doesNotMatch(mildBad.explanation, /큰일 났어요/);
   assert.equal(mildBad.mood, 'panic');
   assert.equal(spicyBad.mood, 'panic');
-  assert.equal(mildBad.voiceId, 'mild/blunder_1');
-  assert.equal(spicyBad.voiceId, 'spicy/blunder_1');
   assert.ok(spicyBad.explanation.includes('Qxf7#'));
   assert.ok(spicyBad.explanation.includes('g6'));
   assert.match(spicyBad.explanation, /승률이 .*%/);
 
-  // 기본 페르소나는 기존 문구를 그대로 유지하고 보이스가 없다.
+  // 기본 페르소나는 기존 문구를 그대로 유지한다.
   const base = explainMove(badGame, 6, badEvals, badJudged, null);
   assert.equal(base.persona, 'default');
-  assert.equal(base.voiceId, null);
   assert.equal(base.headline, '치명적인 블런더! 상대에게 강제 체크메이트를 허용했습니다.');
 });
 
@@ -244,25 +237,17 @@ test('체순이 SVG 아바타가 6개 표정별 유효한 데이터 URL 생성',
   assert.equal(new Set(urls).size, moods.length);
 });
 
-test('체순이 훈련 코치 문구와 보이스 클립이 트랙별로 구분됨', () => {
+test('체순이 훈련 코치 문구가 트랙별로 구분됨', () => {
   const validMoods = new Set(['brilliant', 'happy', 'book', 'smug', 'sweat', 'panic']);
   assert.equal(trainerCopy('default', 'correct'), null);
-  const expectedVoice = {
-    prompt: null,
-    correct: 'train_correct',
-    wrong: 'train_wrong',
-    hint: 'train_hint',
-    done: 'mate_1',
-  };
-  for (const kind of Object.keys(expectedVoice)) {
+  const kinds = ['prompt', 'correct', 'wrong', 'hint', 'done'];
+  for (const kind of kinds) {
     const mild = trainerCopy('chesuni-mild', kind, { square: 'e4' });
     const spicy = trainerCopy('chesuni-spicy', kind, { square: 'e4' });
     assert.ok(mild && spicy, kind);
     assert.ok(mild.text.length > 0 && spicy.text.length > 0, `${kind} text`);
     assert.notEqual(mild.text, spicy.text, `${kind} distinct`);
     assert.ok(validMoods.has(mild.mood) && validMoods.has(spicy.mood), `${kind} mood`);
-    assert.equal(mild.voiceId, expectedVoice[kind] ? `mild/${expectedVoice[kind]}` : null);
-    assert.equal(spicy.voiceId, expectedVoice[kind] ? `spicy/${expectedVoice[kind]}` : null);
   }
 });
 

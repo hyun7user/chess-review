@@ -1,5 +1,5 @@
 import { Chess } from './vendor/chess.js';
-import { isChesuni, moodFor, personaCopy, voiceClipId } from './personas.js';
+import { isChesuni, moodFor, personaCopy } from './personas.js';
 
 const PIECE_KO = { p: '폰', n: '나이트', b: '비숍', r: '룩', q: '퀸', k: '킹' };
 const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
@@ -598,7 +598,6 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
     newChess.isStalemate()
   );
   let mood = moodFor(cls, { deliveredMate, allowedMate });
-  let voiceId = null;
 
   if (isChesuni(persona)) {
     const personaInfo = { ...info, sacType, isStalemate };
@@ -607,8 +606,6 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
       headline = copy.headline ?? headline;
       explanation = copy.explanation ?? explanation;
       if (copy.mood) mood = copy.mood;
-      voiceId =
-        copy.voiceId ?? voiceClipId(persona, cls, personaInfo, openingName, ply);
     }
   }
 
@@ -619,7 +616,6 @@ export function explainMove(game, ply, evals, judged, opening, opts = {}) {
     refutation: refutation ? { san: refutation.san, line: refutation.line, pv: refutation.pv } : null,
     bestAlt: bestAlt ? { san: bestAlt.san, line: bestAlt.line, pv: bestAlt.pv } : null,
     mood,
-    voiceId: voiceId || null,
     persona,
   };
 }

@@ -14,7 +14,6 @@ import { Board } from './board.js';
 import { PIECES } from './pieces.js';
 import { parseGameLink, fetchGame, fetchRecentGames, LinkError } from './remote.js';
 import { PERSONAS, PERSONA_META, isChesuni, setAvatar } from './personas.js';
-import { createVoicePlayer } from './voice.js';
 
 const params = new URLSearchParams(location.search);
 const embedded = params.has('embed');
@@ -84,7 +83,6 @@ const LINES_KEY = 'chess-review-lines';
 const SOUND_KEY = 'chess-review-sound';
 const ARROWS_KEY = 'chess-review-arrows';
 const PERSONA_KEY = 'chess-review-persona';
-const VOICE_KEY = 'chess-review-voice';
 const THEMES = ['classic', 'wood', 'blue', 'slate', 'chesuni'];
 const LAYOUTS = ['auto', 'mobile', 'tablet', 'desktop'];
 
@@ -100,10 +98,6 @@ let soundOn = readStore(SOUND_KEY, 'on') !== 'off';
 let arrowsOn = readStore(ARROWS_KEY, 'on') !== 'off';
 let persona = readStore(PERSONA_KEY, 'default');
 if (!PERSONAS.includes(persona)) persona = 'default';
-let voiceOn = readStore(VOICE_KEY, 'on') !== 'off';
-
-const voice = createVoicePlayer();
-voice.onChange((playing) => syncVoiceUI(playing));
 
 const board = new Board($('board'));
 const newEngine = () =>
@@ -168,9 +162,7 @@ function setPersona(name) {
   persona = PERSONAS.includes(name) ? name : 'default';
   writeStore(PERSONA_KEY, persona);
   paintPersona();
-  voice.stop();
   if (state.tab === 'train') syncTrainer();
-  lastSpokenKey = '';
   detailKey = '';
   if (state.game) scheduleRender();
 }
@@ -261,39 +253,8 @@ function playMoveSound(move, cls, reverse = false) {
 
 if (snd) snd.watch(document);
 
-const unlockVoice = () => {
-  voice.unlock();
-};
-document.addEventListener('pointerdown', unlockVoice, { once: true, passive: true });
-document.addEventListener('keydown', unlockVoice, { once: true });
-
 function renderSoundBtn() {
   $('soundBtn').textContent = soundOn ? '소리 켬' : '소리 끔';
-}
-
-function renderVoiceBtn() {
-  const btn = $('voiceBtn');
-  if (!btn) return;
-  btn.textContent = voiceOn ? '음성 켬' : '음성 끔';
-  btn.setAttribute('aria-pressed', String(voiceOn));
-}
-
-function toggleVoice() {
-  voiceOn = !voiceOn;
-  writeStore(VOICE_KEY, voiceOn ? 'on' : 'off');
-  renderVoiceBtn();
-  if (voiceOn) voice.unlock();
-  else voice.stop();
-}
-
-function syncVoiceUI(playing) {
-  document.querySelectorAll('.coach-avatar').forEach((img) => {
-    img.classList.toggle('speaking', !!playing);
-  });
-  document.querySelectorAll('.voice-btn').forEach((btn) => {
-    btn.classList.toggle('playing', !!playing);
-    btn.textContent = playing ? '⏹ 중지' : '🔊 듣기';
-  });
 }
 
 // ---------- 지금 보는 포지션의 엔진 추천(여러 줄) ----------
@@ -676,7 +637,6 @@ function setTab(tab) {
   if (state.tab === tab) return;
   const prev = state.tab;
   stopAuto();
-  voice.stop();
   applyTab(tab);
   if (prev === 'train') trainer.leave();
   if (tab === 'train') trainer.enter();
@@ -718,9 +678,6 @@ const trainer = createTrainer($('trainCard'), {
   exitPuzzle,
   playSound: (kind) => playSoundKind(kind === 'correct' ? 'correct' : 'wrong', false),
   getPersona: () => persona,
-  playVoice: (id) => {
-    if (voiceOn && isChesuni(persona) && id) voice.play(id, { immediate: true });
-  },
 });
 
 function syncTrainer() {
@@ -766,8 +723,6 @@ async function startReview(input) {
   if (state.engine) state.engine.terminate();
   liveStop();
   stopAuto();
-  voice.stop();
-  lastSpokenKey = '';
   stopThreat();
   threatBoardKey = '__init__';
   trainer.reset();
@@ -892,7 +847,6 @@ function showLoader(error) {
   state.trainHint = null;
   state.trainRevealArrow = null;
   stopAuto();
-  voice.stop();
   liveStop();
   stopThreat();
   threatBoardKey = '__init__';
@@ -924,7 +878,6 @@ function setOverGame(value) {
 function openLoaderOver() {
   if (!state.game) return showLoader();
   stopAuto();
-  voice.stop();
   setLoadTab('pgn');
   $('review').hidden = true;
   $('loader').hidden = false;
@@ -1194,12 +1147,7 @@ function nextBest() {
 }
 
 let detailKey = '';
-let lastSpokenKey = '';
 function renderDetail() {
-  if (inVar() || state.ply === 0 || state.auto || !state.judged[state.ply - 1]) {
-    if (lastSpokenKey) voice.stop();
-    lastSpokenKey = '';
-  }
   const { game, ply, judged, evals } = state;
   const box = $('detail');
 
@@ -1254,7 +1202,6 @@ function renderDetail() {
     coach && coach.explanation,
     coach && coach.motifs,
     coach && coach.mood,
-    coach && coach.voiceId,
     coach && coach.bestAlt && [coach.bestAlt.san, coach.bestAlt.pv],
     coach && coach.refutation && [coach.refutation.san, coach.refutation.pv],
   ]);
@@ -1289,20 +1236,7 @@ function renderDetail() {
     const nameRow = el('div', 'coach-name-row');
     const name = el('span', 'coach-name', persona === 'chesuni-spicy' ? '체순이 · 매운맛' : '체순이');
     name.title = PERSONA_META[persona]?.label || persona;
-    const vbtn = el('button', 'voice-btn', '🔊 듣기');
-    vbtn.type = 'button';
-    vbtn.disabled = !coach.voiceId;
-    vbtn.title = '체순이 음성 듣기';
-    vbtn.addEventListener('click', () => {
-      if (!coach.voiceId) return;
-      if (voice.isPlaying()) {
-        voice.stop();
-        return;
-      }
-      voice.unlock();
-      voice.play(coach.voiceId, { immediate: true });
-    });
-    nameRow.append(name, vbtn);
+    nameRow.append(name);
     bubble.append(nameRow);
 
     const pCoach = el('p', 'coach');
@@ -1344,23 +1278,6 @@ function renderDetail() {
     box.append(row);
   }
 
-  syncVoiceUI(voice.isPlaying());
-
-  const speakKey = `${state.runId}|${ply}|${persona}|${coach.voiceId}`;
-  if (
-    state.tab === 'review' &&
-    !inVar() &&
-    ply > 0 &&
-    isChesuni(persona) &&
-    voiceOn &&
-    !state.auto &&
-    !trainer.isMasking() &&
-    coach.voiceId &&
-    speakKey !== lastSpokenKey
-  ) {
-    lastSpokenKey = speakKey;
-    voice.play(coach.voiceId, { debounceMs: 220 });
-  }
 }
 
 // 엔진 추천: 지금 포지션에서 가장 좋은 수순 몇 줄. 누르면 그 수순이 기보로 이어진다.
@@ -2024,7 +1941,6 @@ $('soundBtn').addEventListener('click', () => {
     playSoundKind('move', false);
   }
 });
-$('voiceBtn').addEventListener('click', toggleVoice);
 $('reanalyzeBtn').addEventListener('click', () => {
   closeSettings();
   const game = state.game;
@@ -2188,7 +2104,6 @@ paintDepth();
 paintLines();
 paintPersona();
 renderSoundBtn();
-renderVoiceBtn();
 renderThreatBtn();
 stopAuto();
 applyTab('review');

@@ -1,4 +1,4 @@
-// 체순이(Chesuni) 페르소나·표정·보이스 클립 매핑.
+// 체순이(Chesuni) 페르소나·표정 매핑.
 // coach.js / trainer.js / 앱 UI 에서 공용으로 쓰는 순수 모듈 (브라우저·Node 모두 안전).
 
 export const PERSONAS = ['default', 'chesuni-mild', 'chesuni-spicy'];
@@ -196,54 +196,6 @@ export function openingEasterEgg(openingName) {
   if (/caro[- ]?kann/i.test(name)) return { key: 'opening_carokann', ko: '카로칸' };
   if (/sicilian/i.test(name)) return { key: 'opening_sicilian', ko: '시실리안' };
   return null;
-}
-
-function altIndex(ply) {
-  const n = Number(ply);
-  const v = Number.isFinite(n) ? Math.abs(Math.trunc(n)) : 0;
-  return (v % 2) + 1;
-}
-
-export function voiceClipId(persona, cls, info = {}, openingName = '', ply = 0) {
-  if (!isChesuni(persona)) return null;
-  const track = persona === 'chesuni-spicy' ? 'spicy' : 'mild';
-  const c = String(cls || '').toLowerCase();
-  const i = info && typeof info === 'object' ? info : {};
-  const n = altIndex(ply);
-
-  if (i.deliveredMate) return `${track}/mate_1`;
-  if (i.isStalemate) return `${track}/stalemate_1`;
-
-  switch (c) {
-    case 'brilliant':
-      if (i.sacType === 'r') return `${track}/brilliant_rook`;
-      if (i.sacType === 'q') return `${track}/brilliant_queen`;
-      return `${track}/brilliant_${n}`;
-    case 'great':
-      return `${track}/great_${n}`;
-    case 'best':
-      return `${track}/best_${n}`;
-    case 'excellent':
-      return `${track}/excellent_1`;
-    case 'good':
-      return `${track}/good_1`;
-    case 'book': {
-      const egg = openingEasterEgg(openingName);
-      return egg ? `${track}/${egg.key}` : `${track}/book_1`;
-    }
-    case 'tricky':
-      return `${track}/tricky_1`;
-    case 'inaccuracy':
-      return `${track}/inaccuracy_1`;
-    case 'mistake':
-      return `${track}/mistake_1`;
-    case 'miss':
-      return `${track}/miss_1`;
-    case 'blunder':
-      return `${track}/blunder_${n}`;
-    default:
-      return null;
-  }
 }
 
 function josa(word, batchim, noBatchim) {
@@ -505,7 +457,6 @@ export function personaCopy(persona, cls, info = {}, openingName = '', baseExpla
     headline,
     explanation,
     mood: moodFor(c, i),
-    voiceId: voiceClipId(persona, c, i, openingName, ply),
   };
 }
 
@@ -523,7 +474,6 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '자, 이 국면 최선수 한번 찾아봐! 어디 한번 보여줘!'
           : '이 국면에서 최선의 수를 찾아볼까요?',
         mood: 'smug',
-        voiceId: null,
       };
     case 'correct':
       return {
@@ -531,7 +481,6 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '오, 정답! 이번엔 제대로 봤네! 역시 고수야.'
           : '정답이에요! 역시 최선수를 딱 찾으시네요!',
         mood: 'happy',
-        voiceId: `${track}/train_correct`,
       };
     case 'wrong':
       return {
@@ -539,7 +488,6 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '가짠데요? 다시 한번 제대로 생각해 봐!'
           : '앗, 아쉬워요! 다른 더 좋은 수를 찾아볼까요?',
         mood: 'sweat',
-        voiceId: `${track}/train_wrong`,
       };
     case 'hint':
       return {
@@ -547,7 +495,6 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? `힌트 줄게, ${square ? square + ' 칸 ' : ''}기물부터 움직여 봐!`
           : `여기를 한번 눈여겨보세요${square ? ' (' + square + ')' : ''}! 이 기물이 핵심이에요.`,
         mood: 'book',
-        voiceId: `${track}/train_hint`,
       };
     case 'done':
       return {
@@ -555,7 +502,6 @@ export function trainerCopy(persona, kind, vars = {}) {
           ? '체크메이트 ㅋ 깔끔하게 컷~ 수고했어!'
           : '체크메이트! 축하해요, 정말 깔끔하게 마무리했어요!',
         mood: 'brilliant',
-        voiceId: `${track}/mate_1`,
       };
     default:
       return null;

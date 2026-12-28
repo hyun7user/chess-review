@@ -37,17 +37,6 @@ export function createTrainer(containerEl, hooks = {}) {
   const getJudged = () => hooks.getJudged?.() || [];
   const analysisDone = () => !!hooks.isAnalysisDone?.();
   const getPersona = () => hooks.getPersona?.() || 'default';
-  const playVoice = (voiceId) => {
-    if (!voiceId) return;
-    hooks.playVoice?.(voiceId);
-  };
-
-  function sayVoice(kind, vars = {}) {
-    const persona = getPersona();
-    if (!isChesuni(persona)) return;
-    const copy = trainerCopy(persona, kind, vars);
-    playVoice(copy?.voiceId);
-  }
 
   function collectItems() {
     const game = getGame();
@@ -283,7 +272,6 @@ export function createTrainer(containerEl, hooks = {}) {
     if (!best) return;
     hint = best.slice(0, 2);
     hooks.goToPuzzle?.(item.ply, { hintSquare: hint });
-    sayVoice('hint', { square: hint });
     render();
   }
 
@@ -387,7 +375,6 @@ export function createTrainer(containerEl, hooks = {}) {
           : `정답입니다! ${made.move.san}도 최선과 동등한 좋은 수입니다.`,
       };
       hooks.playSound?.('correct');
-      sayVoice('correct');
       render();
       return true;
     }
@@ -405,7 +392,6 @@ export function createTrainer(containerEl, hooks = {}) {
       };
     }
     hooks.playSound?.('wrong');
-    sayVoice('wrong');
     // 오답이면 판을 실수 직전 자리로 되돌리고, 보던 힌트가 있으면 유지한다.
     hooks.goToPuzzle?.(item.ply, hint ? { hintSquare: hint } : {});
     render();
